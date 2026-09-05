@@ -51,6 +51,9 @@ def collect_host(
     max_files: int,
     lines_per_file: int,
     network_lines: int,
+    markers: list[str],
+    tail_bytes: int,
+    marker_line_limit: int,
     runner: Runner = default_runner,
 ) -> dict[str, Any]:
     host_dir = out_dir / safe_host_label(host)
@@ -65,7 +68,7 @@ def collect_host(
         failures.append(f"ssh list failed: {listing.stderr.strip() or listing.returncode}")
     for remote_file in selected_files:
         local = host_dir / Path(remote_file).name
-        tail_cmd = f"sh -lc 'tail -n {int(lines_per_file)} {shell_quote(remote_file)}'"
+        tail_cmd = f"sh -lc 'tail -c {int(tail_bytes)} {shell_quote(remote_file)} | tail -n {int(lines_per_file)}'"
         copy = runner(["ssh", *ssh_opts, host, tail_cmd], timeout)
         if copy.returncode == 0 and copy.stdout.strip():
             local.write_text(copy.stdout if copy.stdout.endswith("\n") else copy.stdout + "\n", encoding="utf-8")
@@ -80,6 +83,25 @@ def collect_host(
         if network.returncode == 0 and network.stdout.strip():
             network_local.write_text(network.stdout if network.stdout.endswith("\n") else network.stdout + "\n", encoding="utf-8")
             copied.append(str(network_local))
+    marker_counts: dict[str, int] = {}
+    if selected_files and markers:
+        grep_files = " ".join(shell_quote(path) for path in selected_files)
+        for index, marker in enumerate(markers, start=1):
+            if not marker:
+                continue
+            marker_local = host_dir / f"marker-sample-{index}.ndjson"
+            marker_cmd = (
+                "sh -lc 'for f in \"$@\"; do "
+                f"tail -c {int(tail_bytes)} \"$f\" 2>/dev/null | grep -h -F -m {int(marker_line_limit)} {shell_quote(marker)} || true; "
+                "done' sh "
+                f"{grep_files}"
+            )
+            marker_result = runner(["ssh", *ssh_opts, host, marker_cmd], timeout)
+            lines = [line for line in marker_result.stdout.splitlines() if line.strip()] if marker_result.returncode == 0 else []
+            marker_counts[marker] = len(lines)
+            if lines:
+                marker_local.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                copied.append(str(marker_local))
     return {
         "host": host,
         "remote_dir": remote_dir,
@@ -87,6 +109,9 @@ def collect_host(
         "selected_files": selected_files,
         "lines_per_file": lines_per_file,
         "network_lines": network_lines,
+        "tail_bytes": tail_bytes,
+        "marker_sample_limit": marker_line_limit,
+        "marker_lines": marker_counts,
         "copied_files": copied,
         "status": "pass" if copied and not failures else "blocked",
         "failures": failures or ([] if copied else ["no event NDJSON/JSONL files copied"]),
@@ -132,7 +157,7 @@ def build_report(args: argparse.Namespace, runner: Runner = default_runner) -> d
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     hosts = [
-        collect_host(host, args.remote_dir, out_dir, args.timeout_seconds, args.max_files, args.lines_per_file, args.network_lines, runner)
+        collect_host(host, args.remote_dir, out_dir, args.timeout_seconds, args.max_files, args.lines_per_file, args.network_lines, args.marker, args.tail_bytes, args.marker_lines, runner)
         for host in args.host
     ]
     failures = [f"{item['host']}: {failure}" for item in hosts for failure in item["failures"]]
@@ -185,6 +210,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--max-files", type=int, default=5, help="Maximum latest event files to sample per host; 0 means all listed files")
     parser.add_argument("--lines-per-file", type=int, default=5000, help="Tail this many lines from each selected remote file")
     parser.add_argument("--network-lines", type=int, default=200, help="Also collect up to this many net_* lines from selected files per host")
+    parser.add_argument("--marker", action="append", default=[], help="Also collect lines containing this marker from selected files; repeatable")
+    parser.add_argument("--tail-bytes", type=int, default=8 * 1024 * 1024, help="Read at most this many bytes from the end of each selected file before taking lines")
+    parser.add_argument("--marker-lines", type=int, default=200, help="Collect at most this many marker matches per selected file")
     parser.add_argument("--skip-gate", action="store_true")
     return parser.parse_args(argv)
 

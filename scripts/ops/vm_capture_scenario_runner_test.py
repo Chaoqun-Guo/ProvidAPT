@@ -34,6 +34,11 @@ class VMCaptureScenarioRunnerTest(unittest.TestCase):
         self.assertIn("record process_chain", script)
         self.assertIn("record permission_change", script)
         self.assertIn("scenario=%s status=pass", script)
+        self.assertIn("${marker}-shell_activity", script)
+        self.assertIn("file_mutation", script)
+        self.assertIn("scenario=$2-network_activity", script)
+        self.assertIn("$1-process_chain", script)
+        self.assertIn("permission_change", script)
         self.assertIn("curl -fsS --max-time 3", script)
         self.assertIn("chmod 640", script)
 

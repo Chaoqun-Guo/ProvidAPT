@@ -33,6 +33,7 @@ class VMDailyEvidenceSummaryTest(unittest.TestCase):
         report = subject.build_report(Namespace(
             capture_gate=self.write_json("capture.json", {"status": "pass", "summary": {"event_count": 42, "field_rates": {"pid_percent": 100.0}}}),
             capture_scenarios="",
+            capture_correlation="",
             service_health=self.write_json("health.json", {"status": "pass", "hosts": [{"name": "vm-ubuntu-master", "status": "pass"}]}),
             trace_svg_stress=self.write_json("trace.json", {"status": "pass", "summary": {"requests": 12, "p95_ms": 80}}),
             visual_baseline=self.write_json("visual.json", {"status": "pass", "screenshots": [{"page": "dashboard"}]}),
@@ -53,6 +54,7 @@ class VMDailyEvidenceSummaryTest(unittest.TestCase):
         report = subject.build_report(Namespace(
             capture_gate=self.write_json("capture.json", {"status": "pass", "summary": {"event_count": 42}}),
             capture_scenarios=self.write_json("scenarios.json", {"status": "pass", "hosts": [{"host": "vm-a", "status": "pass"}]}),
+            capture_correlation="",
             service_health=self.write_json("health.json", {"status": "pass"}),
             trace_svg_stress=self.write_json("trace.json", {"status": "pass"}),
             visual_baseline=self.write_json("visual.json", {"status": "pass"}),
@@ -64,6 +66,23 @@ class VMDailyEvidenceSummaryTest(unittest.TestCase):
         self.assertEqual(report["status"], "pass")
         self.assertEqual(report["sections"]["capture_scenarios"]["status"], "pass")
         self.assertIn("capture_scenarios", subject.render_markdown(report))
+
+    def test_includes_capture_correlation_when_provided(self):
+        report = subject.build_report(Namespace(
+            capture_gate=self.write_json("capture.json", {"status": "pass"}),
+            capture_scenarios=self.write_json("scenarios.json", {"status": "pass"}),
+            capture_correlation=self.write_json("correlation.json", {"status": "pass", "event_count": 5}),
+            service_health=self.write_json("health.json", {"status": "pass"}),
+            trace_svg_stress=self.write_json("trace.json", {"status": "pass"}),
+            visual_baseline=self.write_json("visual.json", {"status": "pass"}),
+            disk_log_budget=self.write_json("disk.json", {"status": "pass"}),
+            out_json=str(self.tmp / "summary.json"),
+            out_md=str(self.tmp / "summary.md"),
+        ))
+
+        self.assertEqual(report["status"], "pass")
+        self.assertEqual(report["sections"]["capture_correlation"]["status"], "pass")
+        self.assertIn("capture_correlation", subject.render_markdown(report))
 
 
 if __name__ == "__main__":

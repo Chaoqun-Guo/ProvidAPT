@@ -54,11 +54,11 @@ record() {{
   fi
 }}
 
-record shell_activity sh -c 'printf "%s\\n" "$0" >/dev/null' providapt-shell-scenario
-record file_mutation sh -c 'f="$1/file.txt"; printf "providapt scenario\\n" > "$f"; mv "$f" "$1/file-renamed.txt"; rm -f "$1/file-renamed.txt"' sh "$workdir"
-record network_activity sh -c 'curl -fsS --max-time 3 "$1/api/v1/status" >/dev/null' sh "$server"
-record process_chain sh -c 'sh -c "true"'
-record permission_change sh -c 'f="$1/permission.txt"; : > "$f"; chmod 640 "$f"; chmod 600 "$f"' sh "$workdir"
+record shell_activity sh -c 'printf "%s\\n" "$0" >/dev/null' "${{marker}}-shell_activity"
+record file_mutation sh -c 'd="$1/file_mutation"; mkdir -p "$d"; f="$d/file.txt"; printf "providapt scenario\\n" > "$f"; mv "$f" "$d/file-renamed.txt"; rm -f "$d/file-renamed.txt"' sh "$workdir"
+record network_activity sh -c 'curl -fsS --max-time 3 "$1/api/v1/status?scenario=$2-network_activity" >/dev/null' sh "$server" "$marker"
+record process_chain sh -c 'sh -c "true" "$1-process_chain"' sh "$marker"
+record permission_change sh -c 'd="$1/permission_change"; mkdir -p "$d"; f="$d/permission.txt"; : > "$f"; chmod 640 "$f"; chmod 600 "$f"' sh "$workdir"
 """
 
 

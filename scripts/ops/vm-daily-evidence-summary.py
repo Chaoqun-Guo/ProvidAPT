@@ -68,6 +68,8 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
     }
     if args.capture_scenarios:
         sections["capture_scenarios"] = section("capture_scenarios", args.capture_scenarios, "capture behavior scenarios")
+    if args.capture_correlation:
+        sections["capture_correlation"] = section("capture_correlation", args.capture_correlation, "capture scenario correlation")
     return {
         "schema": SCHEMA,
         "generated_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
@@ -100,6 +102,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Aggregate daily VM continuous evidence into a release-ready summary.")
     parser.add_argument("--capture-gate", default="")
     parser.add_argument("--capture-scenarios", default="")
+    parser.add_argument("--capture-correlation", default="")
     parser.add_argument("--service-health", default="")
     parser.add_argument("--trace-svg-stress", default="")
     parser.add_argument("--visual-baseline", default="")

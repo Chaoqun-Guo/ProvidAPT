@@ -26,18 +26,26 @@ class CollectVMCaptureEvidenceTest(unittest.TestCase):
             shutil.rmtree(self.tmp)
 
     def test_collect_host_copies_listed_files(self):
+        commands = []
+
         def runner(cmd, timeout):
+            commands.append(cmd[-1])
             if cmd[0] == "ssh":
                 if "ls -1t" in cmd[-1]:
                     return subprocess.CompletedProcess(cmd, 0, "/var/log/providapt/providapt-a.ndjson\n", "")
+                if "providapt-marker" in cmd[-1]:
+                    return subprocess.CompletedProcess(cmd, 0, '{"type":"proc_exec","cmdline":"providapt-marker-shell_activity"}\n', "")
                 if "net_" in cmd[-1]:
                     return subprocess.CompletedProcess(cmd, 0, '{"type":"net_connect","process":{"pid":1,"ppid":1,"uid":0,"gid":0},"payload":{"saddr":1,"daddr":2,"sport":3,"dport":4,"protocol":6}}\n', "")
                 return subprocess.CompletedProcess(cmd, 0, '{"type":"process_exec"}\n', "")
             raise AssertionError(cmd)
 
-        report = subject.collect_host("ubuntu@vm-ubuntu-master", "/var/log/providapt", self.tmp, 5, 5, 100, 20, runner)
+        report = subject.collect_host("ubuntu@vm-ubuntu-master", "/var/log/providapt", self.tmp, 5, 5, 100, 20, ["providapt-marker"], 1048576, 50, runner)
         self.assertEqual(report["status"], "pass")
-        self.assertEqual(len(report["copied_files"]), 2)
+        self.assertEqual(len(report["copied_files"]), 3)
+        self.assertEqual(report["marker_lines"], {"providapt-marker": 1})
+        self.assertTrue(any("tail -c 1048576" in command for command in commands))
+        self.assertTrue(any("tail -c 1048576" in command and "grep -h -F -m 50" in command for command in commands))
 
     def test_build_report_blocks_missing_files(self):
         def runner(cmd, timeout):
@@ -52,6 +60,9 @@ class CollectVMCaptureEvidenceTest(unittest.TestCase):
             max_files=5,
             lines_per_file=100,
             network_lines=20,
+            marker=[],
+            tail_bytes=1048576,
+            marker_lines=50,
             skip_gate=True,
         ), runner)
         self.assertEqual(report["status"], "blocked")
@@ -69,6 +80,34 @@ class CollectVMCaptureEvidenceTest(unittest.TestCase):
 
         result = subject.run_capture_gate(self.tmp, 5, runner)
         self.assertEqual(result["report"]["status"], "pass")
+
+    def test_build_report_collects_marker_samples(self):
+        def runner(cmd, timeout):
+            if cmd[0] == "ssh":
+                if "ls -1t" in cmd[-1]:
+                    return subprocess.CompletedProcess(cmd, 0, "/var/log/providapt/providapt-a.ndjson\n", "")
+                if "providapt-marker" in cmd[-1]:
+                    return subprocess.CompletedProcess(cmd, 0, '{"type":"proc_exec","cmdline":"providapt-marker-shell_activity"}\n', "")
+                return subprocess.CompletedProcess(cmd, 0, '{"type":"proc_exec","cmdline":"ordinary"}\n', "")
+            raise AssertionError(cmd)
+
+        report = subject.build_report(Namespace(
+            host=["ubuntu@vm-ubuntu-master"],
+            remote_dir="/var/log/providapt",
+            out_dir=str(self.tmp),
+            timeout_seconds=5,
+            gate_timeout_seconds=30,
+            max_files=5,
+            lines_per_file=100,
+            network_lines=0,
+            marker=["providapt-marker"],
+            tail_bytes=1048576,
+            marker_lines=50,
+            skip_gate=True,
+        ), runner)
+
+        self.assertEqual(report["status"], "pass")
+        self.assertEqual(report["hosts"][0]["marker_lines"]["providapt-marker"], 1)
 
 
 if __name__ == "__main__":
