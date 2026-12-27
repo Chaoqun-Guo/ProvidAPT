@@ -5,7 +5,7 @@ BPF LSM. It captures kernel-level activity, builds a provenance graph, and
 supports detection, investigation, audit, support, ticketing, and
 upgrade workflows for production operations.
 
-[![Go Version](https://img.shields.io/badge/Go-1.25+-blue)](https://golang.org)
+[![Go Version](https://img.shields.io/badge/Go-1.26+-blue)](https://golang.org)
 [![Release](https://img.shields.io/badge/Release-v1.2.3-orange)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-Apache--2.0-green)](LICENSE)
 
@@ -96,7 +96,7 @@ build/ebpf/*.bpf.o            # Compiled eBPF programs
 - Linux kernel 5.8+; 5.11+ is recommended for BPF LSM
 - BTF support through `CONFIG_DEBUG_INFO_BTF=y`
 - `clang` 12+, `llvm-strip`, and `libbpf` 1.0+
-- Go 1.25+
+- Go 1.26+
 
 ## License
 

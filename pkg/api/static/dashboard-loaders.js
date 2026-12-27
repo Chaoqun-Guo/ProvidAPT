@@ -59,10 +59,13 @@ function renderDeploymentDiagnostics(diag) {
   ].join(' · ');
   const policyState = diag.policy_enabled ? ('v' + (diag.applied_policy_version || 0)) : 'disabled';
   const storageState = diag.storage_encrypted ? 'encrypted' : 'plain';
+  const ingestStages = diag.ingest_stages && typeof diag.ingest_stages === 'object' ? diag.ingest_stages : null;
+  const ingestCount = ingestStages ? Object.keys(ingestStages).length : 0;
   setText('diagAttachment', diag.kernel_attachment_mode || '--');
   setText('diagAPI', apiSecurity);
   setText('diagPolicy', policyState);
   setText('diagStorage', storageState);
+  setText('diagIngest', ingestCount > 0 ? (ingestCount + ' active') : '--');
   const items = [
     renderKVItem('version', diag.version || '--', 'runtime'),
     renderKVItem('rest api', diag.api_rest || '--', 'open-source control plane'),
@@ -71,6 +74,11 @@ function renderDeploymentDiagnostics(diag) {
     renderKVItem('control backend', diag.control_plane_state_backend || '--', (diag.control_plane_mode || 'standalone') + ' · ' + (diag.control_plane_role || 'auto')),
     renderKVItem('storage', diag.output_dir || '--', boolState(diag.storage_encrypted, 'encrypted', 'not encrypted')),
   ];
+  if (ingestCount > 0) {
+    const taintCount = (ingestStages.taint && ingestStages.taint.tainted_nodes) || 0;
+    const scAlerts = (ingestStages.supplychain_detector && ingestStages.supplychain_detector.total_alerts) || 0;
+    items.push(renderKVItem('ingest stages', ingestCount + ' stages · taint ' + taintCount + ' · supply-chain alerts ' + scAlerts, 'runtime'));
+  }
   const list = document.getElementById('deploymentDiagnosticsList');
   if (list) {
     list.innerHTML = items.join('');
@@ -97,6 +105,11 @@ function showDeploymentDiagnostics(scope) {
     rows.push(renderKVItem('encryption', boolState(diag.storage_encrypted, 'enabled', 'disabled'), boolState(diag.storage_key_configured, 'key configured', 'key missing')));
     rows.push(renderKVItem('state backend', diag.control_plane_state_backend || '--', 'control plane'));
     rows.push(renderKVItem('support bundle', diag.support_bundle_enabled ? 'available' : 'disabled', 'evidence export'));
+  } else if (scope === 'ingest') {
+    const ingestStages = diag.ingest_stages && typeof diag.ingest_stages === 'object' ? diag.ingest_stages : {};
+    Object.keys(ingestStages).sort().forEach(name => {
+      rows.push(renderKVItem(name, JSON.stringify(ingestStages[name]), 'stage'));
+    });
   }
   setInvestigationItems(rows, 'No deployment diagnostics available');
 }

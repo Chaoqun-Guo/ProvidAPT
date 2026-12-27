@@ -99,6 +99,8 @@ Control-plane support APIs:
 - `GET /api/v1/control/audit?category=admin&source=supportbundle`
 - `GET /api/v1/control/upgrade`
 - `POST /api/v1/control/upgrade`
+- `GET /api/v1/graph/query` / `POST /api/v1/graph/query` (ProvQL execution against the in-memory provenance graph)
+- `GET /api/v1/status` (includes `diagnostics.ingest_stages` snapshots for filter, IO aggregation, dedup, throttle, rate limiter, taint, and supply-chain stages)
 
 Key environment variables:
 
@@ -133,18 +135,28 @@ Monitors the main daemon and restarts on failure when used as a systemd companio
 
 ```bash
 providapt-watchdog
+providapt-watchdog -selfheal   # enable optional eBPF self-healing monitor (off by default)
+```
+
+### `collector`
+
+Standalone collector helper for event ingestion testing and optional cross-host socket export.
+
+```bash
+providapt-collector --export-addr http://127.0.0.1:8080
 ```
 
 ### `providapt-heal`
 
 Post-incident remediation and impact assessment helper.
 
-| Subcommand | Description |
-|------------|-------------|
+| Subcommand / Flag | Description |
+|-------------------|-------------|
 | `assess` | Analyze blast radius from a compromised node |
 | `rollback` | Attempt file-level rollback from provenance |
 | `block` | Generate blocking rules |
 | `migrate` | Migrate data store between locations |
+| `-forensic` | Run binary hash/anomaly summary and YARA/memforensic readiness check |
 
 Examples:
 
@@ -152,6 +164,7 @@ Examples:
 providapt-heal assess -pid 1234
 providapt-heal block -ip 10.0.0.5 -port 4444
 providapt-heal migrate -from /var/lib/providapt/store-old -to /var/lib/providapt/store
+providapt-heal -forensic
 ```
 
 ### `providapt-deanon`
