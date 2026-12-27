@@ -868,12 +868,18 @@ func TestLoadTLSConfigNoCert(t *testing.T) {
 	cfg.CertFile = "/nonexistent/cert.pem"
 	cfg.KeyFile = "/nonexistent/key.pem"
 
-	// Without valid certs, should fall back to self-signed (which will error)
-	_, err := loadTLSConfig(cfg)
-	if err == nil {
-		t.Log("loadTLSConfig: fallback path (expected to try self-signed)")
-	} else {
-		t.Logf("loadTLSConfig: %v (expected without cert files)", err)
+	// Explicitly configured cert/key paths that fail to load must fail closed.
+	if _, err := loadTLSConfig(cfg); err == nil {
+		t.Fatal("expected error when configured cert/key files do not exist")
+	}
+
+	// Explicitly configured CAFile that fails to load must fail closed (no downgrade).
+	cfg.CertFile = ""
+	cfg.KeyFile = ""
+	cfg.RequireClientCert = true
+	cfg.CAFile = "/nonexistent/ca.pem"
+	if _, err := loadTLSConfig(cfg); err == nil {
+		t.Fatal("expected error when configured CAFile does not exist")
 	}
 }
 

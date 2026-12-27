@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Chaoqun-Guo/ProvidAPT/internal/engine/collector"
 	"github.com/Chaoqun-Guo/ProvidAPT/internal/engine/provenance"
@@ -424,6 +425,74 @@ func TestTrustedHeaderAuth(t *testing.T) {
 	}
 	if resp["role"] != RoleAuditor {
 		t.Fatalf("role = %v", resp["role"])
+	}
+}
+
+func TestTrustedHeaderAuthFailsClosedWhenMissingIdentity(t *testing.T) {
+	ts := testServer(t)
+	ts.SetTrustedHeaderAuth(true, "X-SSO-User", "X-SSO-Role")
+
+	// Missing identity header must be rejected with 401 instead of defaulting to admin.
+	w := apiServe(ts, httptest.NewRequest(http.MethodGet, "/api/v1/status", nil))
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("missing user header status = %d, want %d", w.Code, http.StatusUnauthorized)
+	}
+
+	// Empty role header under trusted-header mode must fall back to least privilege (auditor), not admin.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/status", nil)
+	req.Header.Set("X-SSO-User", "alice@example.com")
+	w = apiServe(ts, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("empty role header status = %d, want %d", w.Code, http.StatusOK)
+	}
+	var resp map[string]interface{}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp["role"] != RoleAuditor {
+		t.Fatalf("empty role defaulted to %v, want %s", resp["role"], RoleAuditor)
+	}
+
+	// Health checks bypass auth (may return 503 when collector is unset in tests)
+	// and public dashboard assets remain accessible.
+	for _, path := range []string{"/health", "/ready"} {
+		hw := apiServe(ts, httptest.NewRequest(http.MethodGet, path, nil))
+		if hw.Code == http.StatusUnauthorized || hw.Code == http.StatusForbidden {
+			t.Fatalf("%s unexpectedly blocked by auth: status = %d", path, hw.Code)
+		}
+	}
+	if hw := apiServe(ts, httptest.NewRequest(http.MethodGet, "/assets/dashboard-operations.js", nil)); hw.Code != http.StatusOK {
+		t.Fatalf("/assets/dashboard-operations.js status = %d, want %d", hw.Code, http.StatusOK)
+	}
+
+	// CORS preflight OPTIONS must not be blocked by auth middleware.
+	optReq := httptest.NewRequest(http.MethodOptions, "/api/v1/status", nil)
+	optReq.Header.Set("Origin", "https://console.example")
+	ts.SetCORSOrigins([]string{"https://console.example"})
+	ow := apiServe(ts, optReq)
+	if ow.Code != http.StatusNoContent {
+		t.Fatalf("OPTIONS status = %d, want %d", ow.Code, http.StatusNoContent)
+	}
+	if got := ow.Header().Get("Access-Control-Allow-Origin"); got != "https://console.example" {
+		t.Fatalf("CORS Allow-Origin = %q", got)
+	}
+	if got := ow.Header().Get("Vary"); got != "Origin" {
+		t.Fatalf("Vary = %q, want Origin", got)
+	}
+}
+
+func TestRateLimiterEvictsIdleBuckets(t *testing.T) {
+	rl := newRateLimiter(10, 10)
+	rl.buckets["stale-ip"] = &tokenBucket{
+		tokens:    1,
+		lastCheck: time.Now().Add(-rateLimiterIdleTTL - time.Second),
+	}
+	rl.lastSweep = time.Now().Add(-2 * time.Minute)
+	if !rl.allow("fresh-ip") {
+		t.Fatal("fresh-ip should be allowed")
+	}
+	if _, exists := rl.buckets["stale-ip"]; exists {
+		t.Fatal("stale-ip bucket should have been evicted")
 	}
 }
 
@@ -2046,9 +2115,9 @@ func TestAlertSVGViewerSubroute(t *testing.T) {
 		"applyLayoutMode('compact')",
 		"applyLayoutMode('timeline')",
 		"applyLayoutMode('grouped')",
-		"/api/v1/investigation/report?node=p%3A100&direction=backward&depth=5&format=markdown",
-		"/api/v1/investigation/report?node=p%3A100&direction=backward&depth=5",
-		"/api/v1/investigation/report?node=p%3A100&direction=backward&depth=5&format=bundle",
+		"/api/v1/investigation/report?node=p%3A100&amp;direction=backward&amp;depth=5&amp;format=markdown",
+		"/api/v1/investigation/report?node=p%3A100&amp;direction=backward&amp;depth=5",
+		"/api/v1/investigation/report?node=p%3A100&amp;direction=backward&amp;depth=5&amp;format=bundle",
 		"/api/v1/alerts/p%3A100/svg",
 		"Bundle JSON",
 	} {

@@ -1483,12 +1483,21 @@ func hasTag(tags []string, want string) bool {
 
 // loadTLSConfig loads TLS configuration with optional mutual auth.
 func loadTLSConfig(cfg *ServerConfig) (*tls.Config, error) {
-	// Load server certificate and key
-	cert, err := tls.LoadX509KeyPair(cfg.CertFile, cfg.KeyFile)
-	if err != nil {
+	// Load server certificate and key. Only generate an ephemeral self-signed
+	// certificate when neither CertFile nor KeyFile is configured.
+	var (
+		cert tls.Certificate
+		err  error
+	)
+	if strings.TrimSpace(cfg.CertFile) != "" || strings.TrimSpace(cfg.KeyFile) != "" {
+		cert, err = tls.LoadX509KeyPair(cfg.CertFile, cfg.KeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("load server cert/key: %w", err)
+		}
+	} else {
 		cert, err = generateSelfSignedCert()
 		if err != nil {
-			return nil, fmt.Errorf("load cert: %w", err)
+			return nil, fmt.Errorf("generate self-signed cert: %w", err)
 		}
 	}
 
@@ -1498,16 +1507,21 @@ func loadTLSConfig(cfg *ServerConfig) (*tls.Config, error) {
 	}
 
 	if cfg.RequireClientCert {
-		caCert, err := os.ReadFile(cfg.CAFile)
-		if err != nil {
-			tlsCfg.ClientAuth = tls.RequireAnyClientCert
-			log.Printf("[mgmt] mTLS: client cert required (no CA)")
-		} else {
+		if strings.TrimSpace(cfg.CAFile) != "" {
+			caCert, err := os.ReadFile(cfg.CAFile)
+			if err != nil {
+				return nil, fmt.Errorf("read client CA file: %w", err)
+			}
 			caPool := x509.NewCertPool()
-			caPool.AppendCertsFromPEM(caCert)
+			if !caPool.AppendCertsFromPEM(caCert) {
+				return nil, fmt.Errorf("parse client CA file %q: no valid certificates found", cfg.CAFile)
+			}
 			tlsCfg.ClientAuth = tls.RequireAndVerifyClientCert
 			tlsCfg.ClientCAs = caPool
 			log.Printf("[mgmt] mTLS: client cert required with CA verification")
+		} else {
+			tlsCfg.ClientAuth = tls.RequireAnyClientCert
+			log.Printf("[mgmt] WARNING: mTLS client cert required without CAFile configured; trusting VerifyPeerCertificate callback")
 		}
 		tlsCfg.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
 			if len(rawCerts) == 0 {
@@ -1705,8 +1719,14 @@ func NewClient(cfg *ClientConfig) (*grpc.ClientConn, error) {
 	}
 
 	caPool := x509.NewCertPool()
-	if caData, err := os.ReadFile(cfg.CAFile); err == nil {
-		caPool.AppendCertsFromPEM(caData)
+	if strings.TrimSpace(cfg.CAFile) != "" {
+		caData, err := os.ReadFile(cfg.CAFile)
+		if err != nil {
+			return nil, fmt.Errorf("read CA file: %w", err)
+		}
+		if !caPool.AppendCertsFromPEM(caData) {
+			return nil, fmt.Errorf("parse CA file %q: no valid certificates found", cfg.CAFile)
+		}
 	}
 
 	tlsCfg := &tls.Config{

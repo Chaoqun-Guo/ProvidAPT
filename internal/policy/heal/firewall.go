@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net"
 	"os/exec"
 	"strings"
 	"time"
@@ -55,33 +56,39 @@ func BlockC2IPs(report *ImpactReport, dryRun bool) *FirewallResult {
 func blockWithIPTables(report *ImpactReport, result *FirewallResult) {
 	for _, c2 := range report.C2Addresses {
 		ip := extractIP(c2.Address)
-		if ip == "" {
+		if net.ParseIP(ip) == nil {
+			result.Errors = append(result.Errors, fmt.Sprintf("invalid C2 IP skipped: %q", c2.Address))
 			continue
 		}
 
-		rules := []string{
-			fmt.Sprintf("iptables -A OUTPUT -d %s -j DROP", ip),
-			fmt.Sprintf("iptables -A INPUT -s %s -j DROP", ip),
-			fmt.Sprintf("iptables -A FORWARD -d %s -j DROP", ip),
+		rules := [][]string{
+			{"iptables", "-A", "OUTPUT", "-d", ip, "-j", "DROP"},
+			{"iptables", "-A", "INPUT", "-s", ip, "-j", "DROP"},
+			{"iptables", "-A", "FORWARD", "-d", ip, "-j", "DROP"},
 		}
 
-		for _, rule := range rules {
+		addedForIP := 0
+		for _, args := range rules {
 			if result.DryRun {
-				log.Printf("[heal] DRY-RUN: %s", rule)
-			} else {
-				parts := strings.Split(rule, " ")
-				ctx, cancel := context.WithTimeout(context.Background(), firewallCommandTimeout)
-				cmd := exec.CommandContext(ctx, parts[0], parts[1:]...)
-				if output, err := cmd.CombinedOutput(); err != nil {
-					result.Errors = append(result.Errors,
-						fmt.Sprintf("iptables fail: %v\n%s", err, string(output)))
-				}
-				cancel()
+				log.Printf("[heal] DRY-RUN: %s", strings.Join(args, " "))
+				addedForIP++
+				continue
 			}
+			ctx, cancel := context.WithTimeout(context.Background(), firewallCommandTimeout)
+			cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+			if output, err := cmd.CombinedOutput(); err != nil {
+				result.Errors = append(result.Errors,
+					fmt.Sprintf("iptables fail: %v\n%s", err, string(output)))
+			} else {
+				addedForIP++
+			}
+			cancel()
 		}
-		result.RulesAdded += len(rules)
-		result.IPsBlocked = append(result.IPsBlocked, ip)
-		log.Printf("[heal] blocked C2 IP: %s (iptables)", ip)
+		if addedForIP > 0 {
+			result.RulesAdded += addedForIP
+			result.IPsBlocked = append(result.IPsBlocked, ip)
+			log.Printf("[heal] blocked C2 IP: %s (iptables)", ip)
+		}
 	}
 }
 
@@ -89,7 +96,18 @@ func blockWithIPTables(report *ImpactReport, result *FirewallResult) {
 func blockWithNFTables(report *ImpactReport, result *FirewallResult) {
 	for _, c2 := range report.C2Addresses {
 		ip := extractIP(c2.Address)
-		if ip == "" {
+		parsed := net.ParseIP(ip)
+		if parsed == nil || parsed.To4() == nil {
+			result.Errors = append(result.Errors, fmt.Sprintf("invalid IPv4 C2 address skipped: %q", c2.Address))
+			continue
+		}
+
+		if result.DryRun {
+			log.Printf("[heal] DRY-RUN: nft add set ip filter providapt_c2 { type ipv4_addr; }")
+			log.Printf("[heal] DRY-RUN: nft add rule ip filter OUTPUT drop ip daddr @providapt_c2")
+			log.Printf("[heal] DRY-RUN: nft add element ip filter providapt_c2 { %s }", ip)
+			result.RulesAdded++
+			result.IPsBlocked = append(result.IPsBlocked, ip)
 			continue
 		}
 
@@ -98,50 +116,35 @@ func blockWithNFTables(report *ImpactReport, result *FirewallResult) {
 		checkCmd := exec.CommandContext(checkCtx, "nft", "list", "set", "ip", "filter", "providapt_c2")
 		if checkCmd.Run() != nil {
 			checkCancel()
-			// Create the set
-			createCmd := "nft add set ip filter providapt_c2 { type ipv4_addr; }"
-			if result.DryRun {
-				log.Printf("[heal] DRY-RUN: %s", createCmd)
-			} else {
-				parts := strings.Split(createCmd, " ")
-				ctx, cancel := context.WithTimeout(context.Background(), firewallCommandTimeout)
-				if output, err := exec.CommandContext(ctx, parts[0], parts[1:]...).CombinedOutput(); err != nil {
-					result.Errors = append(result.Errors,
-						fmt.Sprintf("nft create set: %v\n%s", err, string(output)))
-				}
+			ctx, cancel := context.WithTimeout(context.Background(), firewallCommandTimeout)
+			if output, err := exec.CommandContext(ctx, "nft", "add", "set", "ip", "filter", "providapt_c2", "{", "type", "ipv4_addr;", "}").CombinedOutput(); err != nil {
+				result.Errors = append(result.Errors,
+					fmt.Sprintf("nft create set: %v\n%s", err, string(output)))
 				cancel()
+				continue
 			}
+			cancel()
 
-			// Add rule referencing the set
-			ruleCmd := "nft add rule ip filter OUTPUT drop ip daddr @providapt_c2"
-			if result.DryRun {
-				log.Printf("[heal] DRY-RUN: %s", ruleCmd)
-			} else {
-				parts := strings.Split(ruleCmd, " ")
-				ctx, cancel := context.WithTimeout(context.Background(), firewallCommandTimeout)
-				if err := exec.CommandContext(ctx, parts[0], parts[1:]...).Run(); err != nil {
-					result.Errors = append(result.Errors,
-						fmt.Sprintf("nft add rule: %v", err))
-				}
+			ctx, cancel = context.WithTimeout(context.Background(), firewallCommandTimeout)
+			if err := exec.CommandContext(ctx, "nft", "add", "rule", "ip", "filter", "OUTPUT", "drop", "ip", "daddr", "@providapt_c2").Run(); err != nil {
+				result.Errors = append(result.Errors,
+					fmt.Sprintf("nft add rule: %v", err))
 				cancel()
+				continue
 			}
+			cancel()
 		} else {
 			checkCancel()
 		}
 
-		// Add IP to the set
-		addCmd := fmt.Sprintf("nft add element ip filter providapt_c2 { %s }", ip)
-		if result.DryRun {
-			log.Printf("[heal] DRY-RUN: %s", addCmd)
-		} else {
-			parts := strings.Split(addCmd, " ")
-			ctx, cancel := context.WithTimeout(context.Background(), firewallCommandTimeout)
-			if output, err := exec.CommandContext(ctx, parts[0], parts[1:]...).CombinedOutput(); err != nil {
-				result.Errors = append(result.Errors,
-					fmt.Sprintf("nft add element: %v\n%s", err, string(output)))
-			}
+		ctx, cancel := context.WithTimeout(context.Background(), firewallCommandTimeout)
+		if output, err := exec.CommandContext(ctx, "nft", "add", "element", "ip", "filter", "providapt_c2", "{", ip, "}").CombinedOutput(); err != nil {
+			result.Errors = append(result.Errors,
+				fmt.Sprintf("nft add element: %v\n%s", err, string(output)))
 			cancel()
+			continue
 		}
+		cancel()
 
 		result.RulesAdded++
 		result.IPsBlocked = append(result.IPsBlocked, ip)
@@ -151,10 +154,12 @@ func blockWithNFTables(report *ImpactReport, result *FirewallResult) {
 
 // extractIP attempts to extract an IP address from a network node label.
 func extractIP(label string) string {
-	// Labels might be "192.168.1.1", "10.0.0.1:443", etc.
-	if strings.Contains(label, ":") {
-		parts := strings.SplitN(label, ":", 2)
-		return parts[0]
+	trimmed := strings.TrimSpace(label)
+	if host, _, err := net.SplitHostPort(trimmed); err == nil {
+		return host
 	}
-	return label
+	if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
+		return strings.TrimSuffix(strings.TrimPrefix(trimmed, "["), "]")
+	}
+	return trimmed
 }

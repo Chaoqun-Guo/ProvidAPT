@@ -409,9 +409,12 @@ func cmdReload(cfgPath string) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNotImplemented {
+	switch resp.StatusCode {
+	case http.StatusOK:
 		clioutput.Printf("%s\n", clioutput.Okf("Config reload triggered"))
-	} else {
+	case http.StatusNotImplemented:
+		clioutput.Printf("%s\n", clioutput.Warnf("Reload endpoint not implemented (501); daemon config was not reloaded"))
+	default:
 		clioutput.Printf("%s\n", clioutput.Warnf("Reload returned %d", resp.StatusCode))
 	}
 

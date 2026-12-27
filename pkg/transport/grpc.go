@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"fmt"
 	"log"
 	"os"
 	"sync"
@@ -78,6 +79,8 @@ type GrpcClientConfig struct {
 }
 
 // NewGrpcClientWithTLS creates a gRPC client with mTLS transport credentials.
+// Kept for backwards compatibility; prefer NewGrpcClientWithTLSStrict so
+// certificate or CA load failures are returned instead of logged.
 //
 //	client := transport.NewGrpcClientWithTLS(&transport.GrpcClientConfig{
 //	    ServerAddr: "collector.providapt.io:50051",
@@ -97,6 +100,64 @@ func NewGrpcClientWithTLS(cfg *GrpcClientConfig) *GrpcClient {
 	return NewGrpcClientWithOpts(cfg.ServerAddr, []grpc.DialOption{
 		grpc.WithTransportCredentials(creds),
 	})
+}
+
+// NewGrpcClientWithTLSStrict creates a gRPC client and fails closed if any
+// configured TLS certificate, key, or CA file fails to load or parse.
+func NewGrpcClientWithTLSStrict(cfg *GrpcClientConfig) (*GrpcClient, error) {
+	if cfg == nil {
+		return nil, fmt.Errorf("grpc client config is required")
+	}
+	var creds credentials.TransportCredentials
+	if cfg.EnableTLS {
+		tlsCfg, err := loadTLSClientConfigStrict(cfg)
+		if err != nil {
+			return nil, err
+		}
+		creds = credentials.NewTLS(tlsCfg)
+	} else {
+		creds = insecure.NewCredentials()
+	}
+	return NewGrpcClientWithOpts(cfg.ServerAddr, []grpc.DialOption{
+		grpc.WithTransportCredentials(creds),
+	}), nil
+}
+
+// loadTLSClientConfigStrict builds a tls.Config for mTLS client connections
+// and returns an error if any configured certificate or CA file is invalid.
+func loadTLSClientConfigStrict(cfg *GrpcClientConfig) (*tls.Config, error) {
+	tlsCfg := &tls.Config{
+		MinVersion: tls.VersionTLS12,
+	}
+
+	if cfg.ServerName != "" {
+		tlsCfg.ServerName = cfg.ServerName
+	}
+
+	if (cfg.CertFile != "" && cfg.KeyFile == "") || (cfg.CertFile == "" && cfg.KeyFile != "") {
+		return nil, fmt.Errorf("both client cert and key files must be configured")
+	}
+	if cfg.CertFile != "" && cfg.KeyFile != "" {
+		cert, err := tls.LoadX509KeyPair(cfg.CertFile, cfg.KeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("load client cert/key: %w", err)
+		}
+		tlsCfg.Certificates = []tls.Certificate{cert}
+	}
+
+	if cfg.CAFile != "" {
+		caData, err := os.ReadFile(cfg.CAFile)
+		if err != nil {
+			return nil, fmt.Errorf("read CA file: %w", err)
+		}
+		caPool := x509.NewCertPool()
+		if !caPool.AppendCertsFromPEM(caData) {
+			return nil, fmt.Errorf("parse CA file %q: no valid certificates found", cfg.CAFile)
+		}
+		tlsCfg.RootCAs = caPool
+	}
+
+	return tlsCfg, nil
 }
 
 // loadTLSClientConfig builds a tls.Config for mTLS client connections.

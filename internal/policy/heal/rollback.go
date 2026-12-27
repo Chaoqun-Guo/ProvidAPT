@@ -7,7 +7,9 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -85,8 +87,14 @@ func Rollback(report *ImpactReport, cfg *RollbackConfig) *RollbackResult {
 				log.Printf("[heal] DRY-RUN: quarantine %s", file.Path)
 				result.FilesQuarantined++
 			} else {
-				// Rename to .quarantine extension
 				qPath := file.Path + ".quarantine"
+				if qDir := strings.TrimSpace(cfg.QuarantineDir); qDir != "" {
+					if err := os.MkdirAll(qDir, 0700); err != nil {
+						result.Errors = append(result.Errors, fmt.Sprintf("create quarantine dir %s: %v", qDir, err))
+						continue
+					}
+					qPath = filepath.Join(qDir, filepath.Base(file.Path)+".quarantine")
+				}
 				ctx, cancel := context.WithTimeout(context.Background(), rollbackCommandTimeout)
 				if err := exec.CommandContext(ctx, "mv", file.Path, qPath).Run(); err != nil {
 					result.Errors = append(result.Errors,
@@ -132,7 +140,14 @@ func triggerSnapshotRollback(cfg *RollbackConfig) int {
 	defer cancel()
 	switch cfg.SnapshotCmd {
 	case "btrfs":
-		cmd = exec.CommandContext(ctx, "btrfs", "subvolume", "snapshot", "-r", snapName, "/")
+		// btrfs cannot overwrite an existing mounted "/" directly via snapshot.
+		// Require explicit destination or instruct operator to boot/swap from the snapshot.
+		if cfg.DryRun {
+			log.Printf("[heal] DRY-RUN: btrfs subvolume snapshot %s /@rollback-%d (manual activation required)", snapName, time.Now().Unix())
+			return 1
+		}
+		log.Printf("[heal] btrfs rollback requires manual subvolume swap from snapshot %q; refusing unsafe overwrite of /", snapName)
+		return 0
 	case "zfs":
 		cmd = exec.CommandContext(ctx, "zfs", "rollback", "-r", snapName)
 	default:

@@ -246,12 +246,26 @@ func TestExtractIP(t *testing.T) {
 		{"5.6.7.8", "5.6.7.8"},
 		{"10.0.0.1:443", "10.0.0.1"},
 		{"192.168.1.1", "192.168.1.1"},
+		{"[2001:db8::1]:443", "2001:db8::1"},
+		{"[2001:db8::1]", "2001:db8::1"},
 	}
 	for _, tt := range tests {
 		got := extractIP(tt.label)
 		if got != tt.want {
 			t.Errorf("extractIP(%q) = %q", tt.label, got)
 		}
+	}
+}
+
+func TestBlockC2RejectsInvalidIP(t *testing.T) {
+	report := &ImpactReport{
+		C2Addresses: []NetworkNode{
+			{Address: "1.2.3.4 -j ACCEPT", Action: "connect"},
+		},
+	}
+	result := BlockC2IPs(report, true)
+	if result.RulesAdded != 0 || len(result.IPsBlocked) != 0 {
+		t.Fatalf("malformed IP should not be blocked: %+v", result)
 	}
 }
 

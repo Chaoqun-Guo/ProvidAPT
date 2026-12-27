@@ -105,7 +105,7 @@ func (r *Reporter) Start(ctx context.Context) error {
 	}
 	if r.sender == nil {
 		if r.cfg.EnableTLS {
-			r.sender = transport.NewGrpcClientWithTLS(&transport.GrpcClientConfig{
+			sender, err := transport.NewGrpcClientWithTLSStrict(&transport.GrpcClientConfig{
 				ServerAddr: r.cfg.Endpoint,
 				CertFile:   r.cfg.CertFile,
 				KeyFile:    r.cfg.KeyFile,
@@ -113,6 +113,10 @@ func (r *Reporter) Start(ctx context.Context) error {
 				ServerName: r.cfg.ServerName,
 				EnableTLS:  true,
 			})
+			if err != nil {
+				return fmt.Errorf("configure telemetry gRPC TLS: %w", err)
+			}
+			r.sender = sender
 		} else {
 			r.sender = transport.NewGrpcClient(r.cfg.Endpoint)
 		}

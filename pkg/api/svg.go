@@ -206,7 +206,7 @@ func renderTraceSVGViewer(alertID string) []byte {
 <script src="/assets/trace-viewer.js" defer></script>
 </body>
 </html>
-`, escapeXML(alertID), escapeXML(rawPath), escapeXML(alertID), escapeXML(alertID), rawPath, rawPath, reportMarkdownPath, reportPath, reportBundlePath)
+`, escapeXML(alertID), escapeXML(rawPath), escapeXML(alertID), escapeXML(alertID), escapeXML(rawPath), escapeXML(rawPath), escapeXML(reportMarkdownPath), escapeXML(reportPath), escapeXML(reportBundlePath))
 	return []byte(b.String())
 }
 
@@ -892,7 +892,7 @@ func renderSVG(lay *svgLayout) []byte {
   <path d="%s"/>
   <text class="edge-label-%s" x="%d" y="%d">%s -&gt;</text>
 </g>
-`, edgeClass, e.rel, e.kind, escapeXML(e.src), escapeXML(e.dst), escapeXML(e.rel), escapeXML(e.kind), escapeXML(e.event), escapeXML(e.summary), escapeXML(e.detail), escapeXML(e.src), escapeXML(e.dst), e.tree, edgePath(x1, y1, x2, y2), e.kind, midX+edgeLabelDX, labelY, escapeXML(e.event))
+`, edgeClass, escapeXML(e.rel), escapeXML(e.kind), escapeXML(e.src), escapeXML(e.dst), escapeXML(e.rel), escapeXML(e.kind), escapeXML(e.event), escapeXML(e.summary), escapeXML(e.detail), escapeXML(e.src), escapeXML(e.dst), e.tree, edgePath(x1, y1, x2, y2), escapeXML(e.kind), midX+edgeLabelDX, labelY, escapeXML(e.event))
 	}
 
 	renderLegend(&b, lay.width)

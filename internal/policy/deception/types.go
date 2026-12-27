@@ -171,7 +171,7 @@ func DefaultHoneytokens() []HoneytokenDef {
 			Type:     HoneytokenCredentials,
 			Label:    "Database backup credentials - decoy file",
 			Tripwire: true,
-			Content:  `< -> xml version="1.0" -> ><credentials><database host="prod-db-01.internal" port="3306" user="root" password="P@ssw0rd_Prod!2024"/></credentials>`,
+			Content:  `<?xml version="1.0"?><credentials><database host="prod-db-01.internal" port="3306" user="root" password="P@ssw0rd_Prod!2024"/></credentials>`,
 		},
 		{
 			Path:     "/var/tmp/db_backup_2024.sql",

@@ -493,6 +493,42 @@ func TestGrpcClientConfigNoTLS(t *testing.T) {
 	client.Close()
 }
 
+func TestNewGrpcClientWithTLSStrict(t *testing.T) {
+	if _, err := NewGrpcClientWithTLSStrict(nil); err == nil {
+		t.Fatal("expected error for nil config")
+	}
+	if _, err := NewGrpcClientWithTLSStrict(&GrpcClientConfig{
+		ServerAddr: "example.com:50051",
+		CertFile:   "/nonexistent/cert.pem",
+		EnableTLS:  true,
+	}); err == nil {
+		t.Fatal("expected error when only CertFile is set")
+	}
+	if _, err := NewGrpcClientWithTLSStrict(&GrpcClientConfig{
+		ServerAddr: "example.com:50051",
+		CertFile:   "/nonexistent/cert.pem",
+		KeyFile:    "/nonexistent/key.pem",
+		EnableTLS:  true,
+	}); err == nil {
+		t.Fatal("expected error when configured cert/key files do not exist")
+	}
+	if _, err := NewGrpcClientWithTLSStrict(&GrpcClientConfig{
+		ServerAddr: "example.com:50051",
+		CAFile:     "/nonexistent/ca.pem",
+		EnableTLS:  true,
+	}); err == nil {
+		t.Fatal("expected error when configured CA file does not exist")
+	}
+	client, err := NewGrpcClientWithTLSStrict(&GrpcClientConfig{
+		ServerAddr: "example.com:50051",
+		EnableTLS:  true,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error with system roots: %v", err)
+	}
+	client.Close()
+}
+
 func TestLoadTLSClientConfig(t *testing.T) {
 	// Test with missing files — should not panic and return config
 	cfg := &GrpcClientConfig{
