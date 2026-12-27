@@ -52,6 +52,11 @@ type AggregateEvent struct {
 	Duration   string `json:"duration"` // aggregation window
 }
 
+const (
+	ioAggMaxEntries = 50000
+	ioAggMaxFlushed = 1000
+)
+
 // IOAggregator folds small IO events into aggregated summaries.
 // In production, the counters live in a BPF_MAP_TYPE_HASH on the
 // kernel side.  This userspace component manages the flush lifecycle.
@@ -88,7 +93,7 @@ func (ia *IOAggregator) RecordIO(pid uint32, comm string, fd int32, opType uint3
 		val.Count++
 		val.TotalBytes += bytes
 		val.LastSeen = now
-	} else {
+	} else if len(ia.agg) < ioAggMaxEntries {
 		ia.agg[key] = &AggValue{
 			Count:      1,
 			TotalBytes: bytes,
@@ -140,7 +145,7 @@ func (ia *IOAggregator) Tick(commMap map[uint32]string) int {
 
 		if shouldFlush {
 			comm := commMap[key.PID]
-			ia.flushed = append(ia.flushed, &AggregateEvent{
+			ia.appendFlushedLocked(&AggregateEvent{
 				PID:        key.PID,
 				Comm:       comm,
 				FD:         key.FD,
@@ -161,6 +166,16 @@ func (ia *IOAggregator) Tick(commMap map[uint32]string) int {
 	return flushCount
 }
 
+// appendFlushedLocked appends a flushed summary while keeping ia.flushed bounded.
+func (ia *IOAggregator) appendFlushedLocked(ev *AggregateEvent) {
+	if len(ia.flushed) >= ioAggMaxFlushed {
+		copy(ia.flushed, ia.flushed[1:])
+		ia.flushed[len(ia.flushed)-1] = ev
+		return
+	}
+	ia.flushed = append(ia.flushed, ev)
+}
+
 // flushKey flushes a single aggregation key.
 func (ia *IOAggregator) flushKey(key AggKey, reason string) {
 	ia.mu.Lock()
@@ -169,7 +184,7 @@ func (ia *IOAggregator) flushKey(key AggKey, reason string) {
 		ia.mu.Unlock()
 		return
 	}
-	ia.flushed = append(ia.flushed, &AggregateEvent{
+	ia.appendFlushedLocked(&AggregateEvent{
 		PID:        key.PID,
 		FD:         key.FD,
 		OpType:     key.OpType,

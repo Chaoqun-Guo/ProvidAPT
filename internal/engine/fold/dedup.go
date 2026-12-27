@@ -14,17 +14,20 @@ import (
 // Redundancy filter
 // ═══════════════════════════════════════════════════════════════
 
+const redundancyMaxCacheEntries = 50000
+
 // RedundancyFilter caches recent results of high-frequency syscalls
 // (getdents64, access, stat) and suppresses repeated identical results.
 //
 // In production, this logic runs in eBPF using a BPF_MAP_TYPE_HASH.
 // The userspace component manages configuration and monitors stats.
 type RedundancyFilter struct {
-	mu     sync.Mutex
-	cache  map[string]*CacheEntry
-	ttl    time.Duration // how long to cache results
-	suppr  int64         // suppressed events count
-	passed int64         // passed events count
+	mu        sync.Mutex
+	cache     map[string]*CacheEntry
+	ttl       time.Duration // how long to cache results
+	suppr     int64         // suppressed events count
+	passed    int64         // passed events count
+	lastSweep time.Time
 }
 
 // CacheEntry stores a cached syscall result.
@@ -40,8 +43,9 @@ func NewRedundancyFilter(window time.Duration) *RedundancyFilter {
 		window = 100 * time.Millisecond // default: 100ms cache window
 	}
 	return &RedundancyFilter{
-		cache: make(map[string]*CacheEntry),
-		ttl:   window,
+		cache:     make(map[string]*CacheEntry),
+		ttl:       window,
+		lastSweep: time.Now(),
 	}
 }
 
@@ -60,8 +64,21 @@ func (rf *RedundancyFilter) Check(pid uint32, syscallID int32, path string, resu
 	rf.mu.Lock()
 	defer rf.mu.Unlock()
 
+	if len(rf.cache) >= redundancyMaxCacheEntries || now.Sub(rf.lastSweep) >= time.Minute {
+		for k, e := range rf.cache {
+			if now.Sub(e.CachedAt) > rf.ttl {
+				delete(rf.cache, k)
+			}
+		}
+		rf.lastSweep = now
+	}
+
 	entry, exists := rf.cache[key]
 	if !exists || now.Sub(entry.CachedAt) > rf.ttl {
+		if !exists && len(rf.cache) >= redundancyMaxCacheEntries {
+			rf.passed++
+			return true
+		}
 		// First occurrence or TTL expired — allow and cache
 		rf.cache[key] = &CacheEntry{
 			Result:   result,
@@ -77,8 +94,10 @@ func (rf *RedundancyFilter) Check(pid uint32, syscallID int32, path string, resu
 		entry.Count++
 		entry.CachedAt = now
 		rf.suppr++
-		log.Printf("[fold] DEDUP suppressed PID %d syscall=%d path=%s (count=%d)",
-			pid, syscallID, path, entry.Count)
+		if entry.Count == 2 || entry.Count%1000 == 0 {
+			log.Printf("[fold] DEDUP suppressed PID %d syscall=%d path=%s (count=%d)",
+				pid, syscallID, path, entry.Count)
+		}
 		return false
 	}
 

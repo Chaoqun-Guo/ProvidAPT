@@ -13,7 +13,12 @@ import (
 	"time"
 )
 
-const packageQueryTimeout = 5 * time.Second
+const (
+	packageQueryTimeout = 5 * time.Second
+	maxPmSessions       = 10000
+	maxIndexedFiles     = 50000
+	defaultSessionTTL   = time.Hour
+)
 
 // Known package manager executables.
 var packageManagers = map[string]string{
@@ -85,12 +90,23 @@ func (pmm *PackageManagerMonitor) OnExecve(pid uint32, ppid uint32, comm string,
 	pmm.mu.Lock()
 	defer pmm.mu.Unlock()
 
+	if len(pmm.sessions) >= maxPmSessions {
+		pmm.sweepSessionsLocked(time.Now().Add(-defaultSessionTTL))
+	}
+
 	// Check if parent is already in a session (child of apt-get/dpkg).
 	if parentSession, exists := pmm.sessions[ppid]; exists {
+		if _, already := pmm.sessions[pid]; !already && len(pmm.sessions) >= maxPmSessions {
+			return
+		}
 		parentSession.ChildPIDs = append(parentSession.ChildPIDs, pid)
 		pmm.sessions[pid] = parentSession
 		log.Printf("[supplychain] %s child: PID %d (parent session: %s)",
 			comm, pid, parentSession.Manager)
+		return
+	}
+
+	if _, already := pmm.sessions[pid]; !already && len(pmm.sessions) >= maxPmSessions {
 		return
 	}
 
@@ -127,7 +143,9 @@ func (pmm *PackageManagerMonitor) OnFileWrite(pid uint32, filepath string, inode
 
 	pmm.mu.Lock()
 	session.Installed = append(session.Installed, filepath)
-	pmm.fileIndex[filepath] = pkg
+	if _, exists := pmm.fileIndex[filepath]; exists || len(pmm.fileIndex) < maxIndexedFiles {
+		pmm.fileIndex[filepath] = pkg
+	}
 	pmm.mu.Unlock()
 
 	log.Printf("[supplychain] %s installed: %s (pkg=%s v=%s repo=%s)",
@@ -326,6 +344,27 @@ func IsUntrustedWriter(comm string) bool {
 		}
 	}
 	return false
+}
+
+// SweepSessions removes package manager sessions older than maxAge.
+func (pmm *PackageManagerMonitor) SweepSessions(maxAge time.Duration) int {
+	if maxAge <= 0 {
+		maxAge = defaultSessionTTL
+	}
+	pmm.mu.Lock()
+	defer pmm.mu.Unlock()
+	return pmm.sweepSessionsLocked(time.Now().Add(-maxAge))
+}
+
+func (pmm *PackageManagerMonitor) sweepSessionsLocked(cutoff time.Time) int {
+	removed := 0
+	for pid, session := range pmm.sessions {
+		if session == nil || session.StartTime.Before(cutoff) {
+			delete(pmm.sessions, pid)
+			removed++
+		}
+	}
+	return removed
 }
 
 // SessionByPID returns the package manager session for a PID, if any.

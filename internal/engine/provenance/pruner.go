@@ -115,9 +115,11 @@ func (g *Graph) Prune(pruneSet map[string]bool, checker InterestingChecker) int 
 		queue = append(queue, id)
 	}
 
-	// Build reverse edge index for backward traversal
+	// Build forward and reverse adjacency indexes for O(V+E) traversal
+	forwardIdx := make(map[string][]string) // source → targets
 	reverseIdx := make(map[string][]string) // target → sources
 	for _, e := range g.edges {
+		forwardIdx[e.Source] = append(forwardIdx[e.Source], e.Target)
 		reverseIdx[e.Target] = append(reverseIdx[e.Target], e.Source)
 	}
 
@@ -125,10 +127,10 @@ func (g *Graph) Prune(pruneSet map[string]bool, checker InterestingChecker) int 
 		id := queue[head]
 
 		// Forward: follow edges from this node
-		for _, e := range g.edges {
-			if e.Source == id && !reachable[e.Target] {
-				reachable[e.Target] = true
-				queue = append(queue, e.Target)
+		for _, dst := range forwardIdx[id] {
+			if !reachable[dst] {
+				reachable[dst] = true
+				queue = append(queue, dst)
 			}
 		}
 

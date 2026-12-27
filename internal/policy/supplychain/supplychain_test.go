@@ -5,6 +5,7 @@ package supplychain
 
 import (
 	"testing"
+	"time"
 )
 
 // ─── Types tests ───────────────────────────────────────────────
@@ -845,4 +846,41 @@ func TestSupplyChainIntegration(t *testing.T) {
 	}
 
 	t.Log("Supply chain integration OK")
+}
+
+func TestIllegalSourceDetectorNilSBOMStore(t *testing.T) {
+	pmm := NewPackageManagerMonitor()
+	isd := NewIllegalSourceDetector(pmm, nil)
+
+	var nilStore *SBOMStore
+	if got := nilStore.ResolveByPath("/usr/bin/ls"); got != nil {
+		t.Fatalf("nil SBOMStore ResolveByPath = %+v, want nil", got)
+	}
+
+	if risk := isd.OnBinaryExecution("/usr/bin/ls", 100); risk != nil {
+		t.Fatalf("expected nil risk when no SBOMStore is configured, got %+v", risk)
+	}
+	if len(isd.Alerts()) != 0 {
+		t.Fatalf("expected 0 alerts when no SBOMStore is configured, got %d", len(isd.Alerts()))
+	}
+}
+
+func TestPackageManagerMonitorSweepSessions(t *testing.T) {
+	pmm := NewPackageManagerMonitor()
+	pmm.OnExecve(100, 1, "apt", "/usr/bin/apt")
+	pmm.OnExecve(200, 1, "dpkg", "/usr/bin/dpkg")
+
+	pmm.mu.Lock()
+	pmm.sessions[100].StartTime = time.Now().Add(-2 * time.Hour)
+	pmm.mu.Unlock()
+
+	if removed := pmm.SweepSessions(time.Hour); removed != 1 {
+		t.Fatalf("removed = %d, want 1", removed)
+	}
+	if pmm.SessionByPID(100) != nil {
+		t.Fatal("stale session 100 should have been evicted")
+	}
+	if pmm.SessionByPID(200) == nil {
+		t.Fatal("fresh session 200 should still exist")
+	}
 }

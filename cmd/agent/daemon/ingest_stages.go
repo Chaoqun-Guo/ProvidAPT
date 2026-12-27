@@ -62,9 +62,26 @@ func newIngestStages() *ingestStages {
 	}
 	s.throttle.Start()
 	s.rateLimiter.Start()
-	s.wg.Add(1)
+	s.wg.Add(2)
 	go s.drainSupplyChainAlerts()
+	go s.runMaintenance()
 	return s
+}
+
+func (s *ingestStages) runMaintenance() {
+	defer s.wg.Done()
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.stopCh:
+			return
+		case <-ticker.C:
+			s.taintEngine.DecayTaint()
+			s.ioAgg.Tick(nil)
+			s.pmMonitor.SweepSessions(time.Hour)
+		}
+	}
 }
 
 func (s *ingestStages) drainSupplyChainAlerts() {

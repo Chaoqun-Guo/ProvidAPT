@@ -471,3 +471,27 @@ func TestPropagateWriteNonexistent(t *testing.T) {
 		t.Error("expected nil propagation from nonexistent source")
 	}
 }
+
+func TestDecayTaintEvictsStaleEntries(t *testing.T) {
+	te := New(&Config{TaintDecayAfter: time.Minute})
+	old := time.Now().Add(-3 * time.Minute)
+	te.mu.Lock()
+	te.states["p:clean"] = &State{ID: "p:clean", Type: "process", Level: Clean, UpdatedAt: old}
+	te.states["p:susp"] = &State{ID: "p:susp", Type: "process", Level: Suspicious, UpdatedAt: old}
+	te.states["p:taint"] = &State{ID: "p:taint", Type: "process", Level: Tainted, UpdatedAt: old}
+	te.mu.Unlock()
+
+	decayed := te.DecayTaint()
+	if decayed != 1 {
+		t.Fatalf("decayed = %d, want 1", decayed)
+	}
+	if te.GetTaint("p:clean") != nil {
+		t.Fatal("stale clean entry should be evicted")
+	}
+	if te.GetTaint("p:susp") != nil {
+		t.Fatal("double-aged suspicious entry should be evicted")
+	}
+	if got := te.GetTaint("p:taint"); got == nil || got.Level != Suspicious {
+		t.Fatalf("aged tainted entry = %+v, want Suspicious", got)
+	}
+}

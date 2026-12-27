@@ -123,6 +123,11 @@ func MatchTaint(pattern, value string) bool {
 
 // TaintEngine
 
+const (
+	taintMaxStates = 50000
+	taintMaxAlerts = 10000
+)
+
 // TaintEngine manages taint propagation and alerting.
 type TaintEngine struct {
 	cfg     *Config
@@ -194,21 +199,28 @@ func (te *TaintEngine) IsExternalIP(ipStr string) bool {
 // MarkSocketSource marks a process as tainted from an external network source.
 // Returns the taint state.
 func (te *TaintEngine) MarkSocketSource(processID, comm, sourceIP string) *State {
+	now := time.Now()
 	state := &State{
 		ID:        processID,
 		Type:      "process",
 		Level:     Tainted,
 		Source:    "socket_read:" + sourceIP,
 		SourceIP:  sourceIP,
-		UpdatedAt: time.Now(),
+		UpdatedAt: now,
 	}
 
 	te.mu.Lock()
-	te.states[processID] = state
+	if _, exists := te.states[processID]; !exists && len(te.states) >= taintMaxStates {
+		te.sweepStatesLocked(now)
+	}
+	if _, exists := te.states[processID]; exists || len(te.states) < taintMaxStates {
+		te.states[processID] = state
+	}
 	te.mu.Unlock()
 
 	log.Printf("[taint] SOURCE: %s tainted by external IP %s", processID, sourceIP)
-	return state
+	cp := *state
+	return &cp
 }
 
 // Propagation
@@ -230,10 +242,11 @@ func (te *TaintEngine) PropagateWrite(processID, fileID string) *State {
 // PropagateFork is called when a process forks.
 // If the parent is tainted, the child inherits taint.
 func (te *TaintEngine) PropagateFork(parentID, childID string) *State {
-	te.mu.RLock()
+	now := time.Now()
+	te.mu.Lock()
 	parent, ok := te.states[parentID]
-	te.mu.RUnlock()
 	if !ok || parent.Level < Tainted {
+		te.mu.Unlock()
 		return nil
 	}
 
@@ -243,15 +256,20 @@ func (te *TaintEngine) PropagateFork(parentID, childID string) *State {
 		Level:     parent.Level,
 		Source:    fmt.Sprintf("forked_from_tainted:%s", parentID),
 		SourceIP:  parent.SourceIP,
-		UpdatedAt: time.Now(),
+		UpdatedAt: now,
 	}
 
-	te.mu.Lock()
-	te.states[childID] = child
+	if _, exists := te.states[childID]; !exists && len(te.states) >= taintMaxStates {
+		te.sweepStatesLocked(now)
+	}
+	if _, exists := te.states[childID]; exists || len(te.states) < taintMaxStates {
+		te.states[childID] = child
+	}
 	te.mu.Unlock()
 
 	log.Printf("[taint] FORK: %s tainted by parent %s", childID, parentID)
-	return child
+	cp := *child
+	return &cp
 }
 
 // propagate implements the core taint propagation: if sourceNode is tainted,
@@ -259,10 +277,11 @@ func (te *TaintEngine) PropagateFork(parentID, childID string) *State {
 func (te *TaintEngine) propagate(targetID, targetType string,
 	sourceID, sourceType, reason string) *State {
 
-	te.mu.RLock()
+	now := time.Now()
+	te.mu.Lock()
 	source, ok := te.states[sourceID]
-	te.mu.RUnlock()
 	if !ok || source.Level < Tainted {
+		te.mu.Unlock()
 		return nil
 	}
 
@@ -272,16 +291,21 @@ func (te *TaintEngine) propagate(targetID, targetType string,
 		Level:     source.Level,
 		Source:    fmt.Sprintf("%s:%s %s", sourceType, sourceID, reason),
 		SourceIP:  source.SourceIP,
-		UpdatedAt: time.Now(),
+		UpdatedAt: now,
 	}
 
-	te.mu.Lock()
 	// Don't downgrade existing higher taint
 	if existing, exists := te.states[targetID]; exists && existing.Level >= source.Level {
+		cp := *existing
 		te.mu.Unlock()
-		return existing
+		return &cp
 	}
-	te.states[targetID] = state
+	if _, exists := te.states[targetID]; !exists && len(te.states) >= taintMaxStates {
+		te.sweepStatesLocked(now)
+	}
+	if _, exists := te.states[targetID]; exists || len(te.states) < taintMaxStates {
+		te.states[targetID] = state
+	}
 	te.mu.Unlock()
 
 	level := "TAINTED"
@@ -291,7 +315,8 @@ func (te *TaintEngine) propagate(targetID, targetType string,
 	log.Printf("[taint] PROPAGATE: %s ->-%s (level=%s, reason=%s)",
 		sourceID, targetID, level, reason)
 
-	return state
+	cp := *state
+	return &cp
 }
 
 // Taint decay and cleaning
@@ -313,30 +338,52 @@ func (te *TaintEngine) CleanTaint(nodeID string) {
 	if ok && state.Level > Clean {
 		state.Level = Clean
 		state.Source = "cleaned:legitimate_operation"
+		state.UpdatedAt = time.Now()
 		log.Printf("[taint] CLEAN: %s taint cleared", nodeID)
 	}
 	te.mu.Unlock()
 }
 
-// DecayTaint aged taint levels.  Call periodically.
+// DecayTaint ages taint levels and evicts stale Clean/Suspicious entries.
+// Call periodically.
 func (te *TaintEngine) DecayTaint() int {
 	if te.cfg.TaintDecayAfter <= 0 {
 		return 0
 	}
-	cutoff := time.Now().Add(-te.cfg.TaintDecayAfter)
+	now := time.Now()
+	te.mu.Lock()
+	decayed := te.sweepStatesLocked(now)
+	te.mu.Unlock()
+	return decayed
+}
+
+func (te *TaintEngine) sweepStatesLocked(now time.Time) int {
+	if te.cfg.TaintDecayAfter <= 0 {
+		return 0
+	}
+	cutoff := now.Add(-te.cfg.TaintDecayAfter)
+	evictCutoff := now.Add(-2 * te.cfg.TaintDecayAfter)
 	decayed := 0
 
-	te.mu.Lock()
 	for id, state := range te.states {
+		if state == nil {
+			delete(te.states, id)
+			continue
+		}
+		if state.Level <= Clean && state.UpdatedAt.Before(cutoff) {
+			delete(te.states, id)
+			continue
+		}
 		if state.UpdatedAt.Before(cutoff) && state.Level > Suspicious {
 			state.Level = Suspicious // decay to suspicious
 			state.Source = "decayed:age"
+			state.UpdatedAt = now
 			decayed++
 			log.Printf("[taint] DECAY: %s level reduced (aged)", id)
+		} else if state.Level == Suspicious && state.UpdatedAt.Before(evictCutoff) {
+			delete(te.states, id)
 		}
 	}
-	te.mu.Unlock()
-
 	return decayed
 }
 
@@ -358,7 +405,11 @@ func (te *TaintEngine) IsSensitivePath(rawPath string) bool {
 // If so, emits a TaintAlert.
 func (te *TaintEngine) CheckAction(processID, comm, action, target string) *TaintAlert {
 	te.mu.RLock()
-	state, ok := te.states[processID]
+	raw, ok := te.states[processID]
+	var state State
+	if ok && raw != nil {
+		state = *raw
+	}
 	te.mu.RUnlock()
 	if !ok || state.Level < Tainted {
 		return nil
@@ -391,7 +442,12 @@ func (te *TaintEngine) CheckAction(processID, comm, action, target string) *Tain
 
 	if te.cfg.EnableAlerting {
 		te.mu.Lock()
-		te.alerts = append(te.alerts, alert)
+		if len(te.alerts) >= taintMaxAlerts {
+			copy(te.alerts, te.alerts[1:])
+			te.alerts[len(te.alerts)-1] = alert
+		} else {
+			te.alerts = append(te.alerts, alert)
+		}
 		te.mu.Unlock()
 		log.Printf("[taint] ALERT [%s] tainted process %s(%s) %s ->-%s (IP: %s)",
 			alert.Severity, comm, processID, action, target, state.SourceIP)
@@ -402,11 +458,16 @@ func (te *TaintEngine) CheckAction(processID, comm, action, target string) *Tain
 
 // Queries
 
-// GetTaint returns the taint state of a node.
+// GetTaint returns a copy of the taint state of a node.
 func (te *TaintEngine) GetTaint(nodeID string) *State {
 	te.mu.RLock()
 	defer te.mu.RUnlock()
-	return te.states[nodeID]
+	state := te.states[nodeID]
+	if state == nil {
+		return nil
+	}
+	cp := *state
+	return &cp
 }
 
 // Alerts returns all taint alerts.

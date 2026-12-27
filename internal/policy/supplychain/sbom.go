@@ -393,8 +393,11 @@ func isGenericDir(name string) bool {
 }
 
 // ResolveByPath looks up an SBOM entry by file path.
-// Returns nil if no entry matches.
+// Returns nil if the store is nil or no entry matches.
 func (s *SBOMStore) ResolveByPath(filePath string) *SBOMEntry {
+	if s == nil {
+		return nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

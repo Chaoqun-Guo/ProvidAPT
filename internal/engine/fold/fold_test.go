@@ -291,3 +291,43 @@ func TestFoldIntegration(t *testing.T) {
 
 	t.Log("Event folding integration OK")
 }
+
+func TestRedundancyFilterCacheCap(t *testing.T) {
+	rf := NewRedundancyFilter(time.Minute)
+	rf.mu.Lock()
+	for i := 0; i < redundancyMaxCacheEntries; i++ {
+		rf.cache[cacheKey(uint32(i), 1, "/tmp/x")] = &CacheEntry{
+			Result:   0,
+			CachedAt: time.Now(),
+			Count:    1,
+		}
+	}
+	rf.mu.Unlock()
+
+	if !rf.Check(999999, 1, "/tmp/overflow", 0) {
+		t.Fatal("overflow entry should pass through without blocking")
+	}
+	rf.mu.Lock()
+	size := len(rf.cache)
+	rf.mu.Unlock()
+	if size != redundancyMaxCacheEntries {
+		t.Fatalf("cache size = %d, want %d", size, redundancyMaxCacheEntries)
+	}
+}
+
+func TestIOAggregatorFlushedCap(t *testing.T) {
+	ia := NewIOAggregator()
+	ia.mu.Lock()
+	for i := 0; i < ioAggMaxFlushed+50; i++ {
+		ia.appendFlushedLocked(&AggregateEvent{PID: uint32(i)})
+	}
+	n := len(ia.flushed)
+	lastPID := ia.flushed[n-1].PID
+	ia.mu.Unlock()
+	if n != ioAggMaxFlushed {
+		t.Fatalf("flushed len = %d, want %d", n, ioAggMaxFlushed)
+	}
+	if lastPID != uint32(ioAggMaxFlushed+49) {
+		t.Fatalf("lastPID = %d, want %d", lastPID, ioAggMaxFlushed+49)
+	}
+}

@@ -13,11 +13,14 @@ import (
 
 // Detection pattern IDs for supply-chain threats.
 const (
-	PatUntrustedInstall = "SC-001" // curl/wget writes to /usr/bin
-	PatTamperedPackage  = "SC-002" // package modified after install
-	PatUnsignedPackage  = "SC-003" // package signature verification failed
-	PatUnmatchedSBOM    = "SC-004" // binary not found in any SBOM
-	PatSuspiciousOrigin = "SC-005" // written by non-package-manager to system dir
+	PatUntrustedInstall  = "SC-001" // curl/wget writes to /usr/bin
+	PatTamperedPackage   = "SC-002" // package modified after install
+	PatUnsignedPackage   = "SC-003" // package signature verification failed
+	PatUnmatchedSBOM     = "SC-004" // binary not found in any SBOM
+	PatSuspiciousOrigin  = "SC-005" // written by non-package-manager to system dir
+	maxSupplyChainAlerts = 10000
+	maxTrackedWrites     = 50000
+	trackedWriteMaxAge   = 24 * time.Hour
 )
 
 // IllegalSourceDetector checks each binary's provenance chain to determine
@@ -58,33 +61,48 @@ func (isd *IllegalSourceDetector) RecordWrite(pid uint32, comm string, filePath 
 		return
 	}
 
+	now := time.Now()
 	isd.mu.Lock()
-	isd.writtenBy[filePath] = comm
-	isd.writeTimestamps[filePath] = time.Now()
+	if _, exists := isd.writtenBy[filePath]; !exists && len(isd.writtenBy) >= maxTrackedWrites {
+		cutoff := now.Add(-trackedWriteMaxAge)
+		for p, ts := range isd.writeTimestamps {
+			if ts.Before(cutoff) {
+				delete(isd.writtenBy, p)
+				delete(isd.writeTimestamps, p)
+			}
+		}
+	}
+	if _, exists := isd.writtenBy[filePath]; exists || len(isd.writtenBy) < maxTrackedWrites {
+		isd.writtenBy[filePath] = comm
+		isd.writeTimestamps[filePath] = now
+	}
 
 	if IsUntrustedWriter(comm) {
 		isd.mu.Unlock()
 		isd.raiseAlert(SupplyChainAlert{
-			ID:            fmt.Sprintf("SC-%d", time.Now().UnixNano()),
+			ID:            fmt.Sprintf("SC-%d", now.UnixNano()),
 			Severity:      "CRITICAL",
 			BinaryPath:    filePath,
 			SourceProcess: comm,
 			Reason:        fmt.Sprintf("Illegal source: %s wrote directly to system directory %s", comm, filePath),
-			DetectedAt:    time.Now(),
+			DetectedAt:    now,
 		})
 		return
 	}
 	isd.mu.Unlock()
 
-	session := isd.monitor.SessionByPID(pid)
+	var session *PmSession
+	if isd.monitor != nil {
+		session = isd.monitor.SessionByPID(pid)
+	}
 	if session == nil && IsInWatchedDir(filePath) {
 		isd.raiseAlert(SupplyChainAlert{
-			ID:            fmt.Sprintf("SC-%d", time.Now().UnixNano()),
+			ID:            fmt.Sprintf("SC-%d", now.UnixNano()),
 			Severity:      "MEDIUM",
 			BinaryPath:    filePath,
 			SourceProcess: comm,
 			Reason:        fmt.Sprintf("Suspicious source: %s wrote %s outside package-manager control", comm, filePath),
-			DetectedAt:    time.Now(),
+			DetectedAt:    now,
 		})
 	}
 }
@@ -101,8 +119,12 @@ func (isd *IllegalSourceDetector) OnBinaryExecution(filePath string, pid uint32)
 
 	isd.mu.Lock()
 	writerComm, hasWriteRecord := isd.writtenBy[filePath]
-	pkg := isd.monitor.ResolvePackage(filePath)
 	isd.mu.Unlock()
+
+	var pkg *PackageInfo
+	if isd.monitor != nil {
+		pkg = isd.monitor.ResolvePackage(filePath)
+	}
 
 	if hasWriteRecord && IsUntrustedWriter(writerComm) {
 		alert := SupplyChainAlert{
@@ -118,7 +140,7 @@ func (isd *IllegalSourceDetector) OnBinaryExecution(filePath string, pid uint32)
 		isd.raiseAlert(alert)
 	}
 
-	if pkg == nil && !hasWriteRecord {
+	if pkg == nil && !hasWriteRecord && isd.sbomStore != nil {
 		entry := isd.sbomStore.ResolveByPath(filePath)
 		if entry == nil {
 			alert := SupplyChainAlert{
@@ -205,10 +227,15 @@ func (isd *IllegalSourceDetector) CheckTampered(filePath string, packageManager 
 	return nil
 }
 
-// raiseAlert sends an alert to both the internal slice and the channel.
+// raiseAlert sends an alert to both the internal bounded slice and the channel.
 func (isd *IllegalSourceDetector) raiseAlert(alert SupplyChainAlert) {
 	isd.mu.Lock()
-	isd.alerts = append(isd.alerts, alert)
+	if len(isd.alerts) >= maxSupplyChainAlerts {
+		copy(isd.alerts, isd.alerts[1:])
+		isd.alerts[len(isd.alerts)-1] = alert
+	} else {
+		isd.alerts = append(isd.alerts, alert)
+	}
 	isd.mu.Unlock()
 
 	select {
