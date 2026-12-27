@@ -90,8 +90,17 @@ func (s *Store) PutNode(n *provenance.Node) error {
 
 func (s *Store) GetNode(id string) (*provenance.Node, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	v, closer, err := s.wb.Get([]byte(nodeKey(id)))
+	if s.closed {
+		s.mu.Unlock()
+		return nil, errClosed
+	}
+	if err := s.flushLocked(); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	s.mu.Unlock()
+
+	v, closer, err := s.db.Get([]byte(nodeKey(id)))
 	if errors.Is(err, pebble.ErrNotFound) {
 		return nil, nil
 	}
@@ -115,6 +124,9 @@ func (s *Store) GetNode(id string) (*provenance.Node, error) {
 func (s *Store) DeleteNode(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closed {
+		return errClosed
+	}
 	if err := s.wb.Delete([]byte(nodeKey(id)), pebble.NoSync); err != nil {
 		return err
 	}
@@ -150,6 +162,10 @@ func (s *Store) PutEdge(e *provenance.Edge) error {
 func (s *Store) GetEdgesByTimeRange(start, end uint64) ([]*provenance.Edge, error) {
 	// Flush pending writes so reads see the latest data.
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil, errClosed
+	}
 	if err := s.flushLocked(); err != nil {
 		s.mu.Unlock()
 		return nil, err
@@ -185,6 +201,10 @@ func (s *Store) GetEdgesByTimeRange(start, end uint64) ([]*provenance.Edge, erro
 func (s *Store) GetEdgesByTarget(targetID string) ([]*provenance.Edge, error) {
 	// Flush pending writes so reads see the latest data.
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil, errClosed
+	}
 	if err := s.flushLocked(); err != nil {
 		s.mu.Unlock()
 		return nil, err
@@ -192,7 +212,7 @@ func (s *Store) GetEdgesByTarget(targetID string) ([]*provenance.Edge, error) {
 	s.mu.Unlock()
 
 	lo := []byte(fmt.Sprintf("r:%s:", targetID))
-	hi := []byte(fmt.Sprintf("r:%s\xff", targetID))
+	hi := []byte(fmt.Sprintf("r:%s;", targetID)) // ';' == ':'+1 avoids prefix collisions
 
 	iter, err := s.db.NewIter(&pebble.IterOptions{LowerBound: lo, UpperBound: hi})
 	if err != nil {
@@ -221,6 +241,10 @@ func (s *Store) GetEdgesByTarget(targetID string) ([]*provenance.Edge, error) {
 func (s *Store) EdgeCount() (int, error) {
 	// Flush pending writes so reads see the latest data.
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return 0, errClosed
+	}
 	if err := s.flushLocked(); err != nil {
 		s.mu.Unlock()
 		return 0, err
@@ -267,12 +291,18 @@ func (s *Store) flushLocked() error {
 func (s *Store) Flush() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closed {
+		return errClosed
+	}
 	return s.flushLocked()
 }
 
 func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closed {
+		return nil
+	}
 	s.closed = true
 	if err := s.flushLocked(); err != nil {
 		return err

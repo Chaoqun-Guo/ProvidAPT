@@ -190,3 +190,59 @@ func TestStats(t *testing.T) {
 		t.Error("Stats missing disk_bytes")
 	}
 }
+
+func TestGetNodeAfterFlushAndDelete(t *testing.T) {
+	s := openStore(t)
+	defer s.Close()
+
+	if err := s.PutNode(&provenance.Node{ID: "p:42", Label: "persisted"}); err != nil {
+		t.Fatalf("PutNode: %v", err)
+	}
+	if err := s.Flush(); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
+	got, err := s.GetNode("p:42")
+	if err != nil {
+		t.Fatalf("GetNode after Flush: %v", err)
+	}
+	if got == nil || got.Label != "persisted" {
+		t.Fatalf("GetNode after Flush = %+v, want Label=persisted", got)
+	}
+
+	if err := s.DeleteNode("p:42"); err != nil {
+		t.Fatalf("DeleteNode: %v", err)
+	}
+	got, err = s.GetNode("p:42")
+	if err != nil {
+		t.Fatalf("GetNode after DeleteNode: %v", err)
+	}
+	if got != nil {
+		t.Fatalf("GetNode after DeleteNode = %+v, want nil", got)
+	}
+}
+
+func TestGetEdgesByTargetNoPrefixCollision(t *testing.T) {
+	s := openStore(t)
+	defer s.Close()
+
+	now := time.Now()
+	for _, target := range []string{"p:1", "p:10", "p:1A"} {
+		if err := s.PutEdge(&provenance.Edge{
+			Source:    "p:99",
+			Target:    target,
+			Relation:  "prov:used",
+			Timestamp: now,
+			Count:     1,
+		}); err != nil {
+			t.Fatalf("PutEdge(%s): %v", target, err)
+		}
+	}
+
+	edges, err := s.GetEdgesByTarget("p:1")
+	if err != nil {
+		t.Fatalf("GetEdgesByTarget: %v", err)
+	}
+	if len(edges) != 1 || edges[0].Target != "p:1" {
+		t.Fatalf("GetEdgesByTarget(p:1) = %+v, want single edge to p:1", edges)
+	}
+}

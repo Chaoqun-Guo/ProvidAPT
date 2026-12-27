@@ -86,6 +86,7 @@ type Pipeline struct {
 
 	// edge flush ticker
 	flushTicker *time.Ticker
+	startOnce   sync.Once
 	stopCh      chan struct{}
 	stopOnce    sync.Once
 	wg          sync.WaitGroup
@@ -272,7 +273,10 @@ func (p *Pipeline) onHighPressure() {
 	p.mu.Lock()
 	if !p.paused {
 		p.paused = true
-		p.pauseCh <- struct{}{}
+		select {
+		case p.pauseCh <- struct{}{}:
+		default:
+		}
 		metrics.PipelineBackpressure.Inc()
 		log.Printf("[pipeline] HIGH PRESSURE -pausing ingestion")
 	}
@@ -281,16 +285,20 @@ func (p *Pipeline) onHighPressure() {
 
 func (p *Pipeline) checkPause() {
 	p.mu.Lock()
+	shouldFlush := p.paused
 	if p.paused {
 		// Resume after one tick of flushing
 		p.paused = false
-		p.onMidPressure()
-		select {
-		case p.resumeCh <- struct{}{}:
-		default:
-		}
 	}
 	p.mu.Unlock()
+	if !shouldFlush {
+		return
+	}
+	p.onMidPressure()
+	select {
+	case p.resumeCh <- struct{}{}:
+	default:
+	}
 }
 
 // Graph returns the in-memory provenance DAG for read-only access.
@@ -305,23 +313,26 @@ func (p *Pipeline) PauseCh() <-chan struct{} { return p.pauseCh }
 func (p *Pipeline) ResumeCh() <-chan struct{} { return p.resumeCh }
 
 // Start background goroutines (periodic edge flush).
+// Safe to call multiple times -subsequent calls are no-ops.
 func (p *Pipeline) Start() {
-	p.wg.Add(1)
-	go func() {
-		defer p.wg.Done()
-		for {
-			select {
-			case <-p.flushTicker.C:
-				if n, err := p.merger.Flush(); err != nil {
-					log.Printf("[pipeline] periodic flush error: %v", err)
-				} else if n > 0 {
-					log.Printf("[pipeline] periodic flush: %d edges", n)
+	p.startOnce.Do(func() {
+		p.wg.Add(1)
+		go func() {
+			defer p.wg.Done()
+			for {
+				select {
+				case <-p.flushTicker.C:
+					if n, err := p.merger.Flush(); err != nil {
+						log.Printf("[pipeline] periodic flush error: %v", err)
+					} else if n > 0 {
+						log.Printf("[pipeline] periodic flush: %d edges", n)
+					}
+				case <-p.stopCh:
+					return
 				}
-			case <-p.stopCh:
-				return
 			}
-		}
-	}()
+		}()
+	})
 }
 
 // Stop cleanly shuts down the pipeline (flush + close store).

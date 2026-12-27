@@ -129,8 +129,9 @@ type RateLimiter struct {
 	// Low-risk path matcher
 	lowRiskSet []string
 
-	stopCh chan struct{}
-	wg     sync.WaitGroup
+	stopCh   chan struct{}
+	stopOnce sync.Once
+	wg       sync.WaitGroup
 }
 
 // New creates a rate limiter.
@@ -177,8 +178,11 @@ func (rl *RateLimiter) loop() {
 }
 
 // Stop gracefully shuts down.
+// Safe to call multiple times -subsequent calls are no-ops.
 func (rl *RateLimiter) Stop() {
-	close(rl.stopCh)
+	rl.stopOnce.Do(func() {
+		close(rl.stopCh)
+	})
 	rl.wg.Wait()
 	rl.logDropSummary()
 }
@@ -199,6 +203,9 @@ func (rl *RateLimiter) QueueDepth() int {
 
 // evaluate checks system pressure and adjusts throttling.
 func (rl *RateLimiter) evaluate() {
+	if rl.cfg.MaxQueueSize <= 0 {
+		return
+	}
 	depth := rl.QueueDepth()
 	fillRatio := float64(depth) / float64(rl.cfg.MaxQueueSize)
 

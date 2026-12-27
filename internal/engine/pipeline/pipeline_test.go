@@ -4,6 +4,7 @@
 package pipeline
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -257,4 +258,42 @@ func TestDeriveEdgesSkipsEmptyPath(t *testing.T) {
 
 func hasPrefix(s, prefix string) bool {
 	return len(s) >= len(prefix) && s[:len(prefix)] == prefix
+}
+
+func TestMergeWindowFlushPreservesRemainingOnError(t *testing.T) {
+	calls := 0
+	mw := NewMergeWindow(5*time.Second, func(e *provenance.Edge) error {
+		calls++
+		if calls == 2 {
+			return fmt.Errorf("injected write error")
+		}
+		return nil
+	})
+	mw.TryMerge(&provenance.Edge{Source: "p:1", Target: "f:a", Relation: "prov:used"})
+	mw.TryMerge(&provenance.Edge{Source: "p:1", Target: "f:b", Relation: "prov:used"})
+	mw.TryMerge(&provenance.Edge{Source: "p:1", Target: "f:c", Relation: "prov:used"})
+
+	n, err := mw.Flush()
+	if err == nil {
+		t.Fatal("expected Flush error")
+	}
+	if n != 1 {
+		t.Fatalf("flushed = %d, want 1", n)
+	}
+	if mw.Pending() != 2 {
+		t.Fatalf("pending after partial failure = %d, want 2", mw.Pending())
+	}
+}
+
+func TestPipelineOnHighPressureNonBlocking(t *testing.T) {
+	p := &Pipeline{
+		pauseCh:  make(chan struct{}, 1),
+		resumeCh: make(chan struct{}, 1),
+	}
+	// Pre-fill pauseCh so a blocking send under lock would deadlock.
+	p.pauseCh <- struct{}{}
+	p.onHighPressure()
+	if !p.paused {
+		t.Fatal("expected pipeline to mark paused")
+	}
 }

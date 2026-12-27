@@ -61,9 +61,9 @@ func (q *LockFreeQueue) TryPush(item unsafe.Pointer) bool {
 		return false // full
 	}
 
-	// Write item, then advance tail (release semantics)
+	// Write item atomically, then advance tail (release semantics)
 	slot := tail & q.mask
-	q.buffer[slot] = item
+	atomic.StorePointer(&q.buffer[slot], item)
 	q.tail.Store(tail + 1)
 	return true
 }
@@ -78,13 +78,13 @@ func (q *LockFreeQueue) TryPop() (unsafe.Pointer, bool) {
 	}
 
 	slot := head & q.mask
-	item := q.buffer[slot]
+	item := atomic.LoadPointer(&q.buffer[slot])
 	if item == nil {
 		return nil, false
 	}
 
-	// Clear slot and advance head (release semantics)
-	q.buffer[slot] = nil
+	// Clear slot atomically and advance head (release semantics)
+	atomic.StorePointer(&q.buffer[slot], nil)
 	q.head.Store(head + 1)
 	return item, true
 }

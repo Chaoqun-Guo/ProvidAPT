@@ -132,7 +132,10 @@ func Start(rb *ringbuf.Reader) (<-chan *Event, <-chan error) {
 			evt, err := ParseRawEvent(record.RawSample)
 			if err != nil {
 				metrics.EventsParseErrors.Inc()
-				errCh <- fmt.Errorf("parse event: %w", err)
+				select {
+				case errCh <- fmt.Errorf("parse event: %w", err):
+				default:
+				}
 				continue
 			}
 			enricher.Enrich(evt)

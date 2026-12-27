@@ -111,9 +111,15 @@ func (bw *BatchWriter) Start() {
 	}()
 }
 
+const batchWriterMaxPending = 50000
+
 // WriteEdge queues an edge for batch persistence.
 func (bw *BatchWriter) WriteEdge(e *provenance.Edge) error {
 	bw.mu.Lock()
+	if len(bw.pending) >= batchWriterMaxPending {
+		bw.mu.Unlock()
+		return fmt.Errorf("batchwriter: pending queue full (%d)", batchWriterMaxPending)
+	}
 	bw.pending = append(bw.pending, e)
 	shouldFlush := len(bw.pending) >= bw.cfg.BatchSize
 	bw.mu.Unlock()
@@ -141,10 +147,24 @@ func (bw *BatchWriter) Flush() error {
 	bw.mu.Unlock()
 
 	// Write all edges through the store (uses internal WriteBatch)
-	for _, e := range edges {
+	written := 0
+	for i, e := range edges {
 		if err := bw.store.PutEdge(e); err != nil {
+			bw.mu.Lock()
+			remaining := edges[i:]
+			space := batchWriterMaxPending - len(bw.pending)
+			if space > 0 {
+				if len(remaining) > space {
+					remaining = remaining[:space]
+				}
+				bw.pending = append(remaining, bw.pending...)
+			}
+			bw.opsCount += int64(written)
+			bw.bytesWr += int64(written) * 300
+			bw.mu.Unlock()
 			return err
 		}
+		written++
 	}
 
 	// Force flush the store's internal batch

@@ -4,12 +4,14 @@
 package pipeline
 
 import (
+	"errors"
 	"log"
 	"runtime"
 	"sync"
 	"sync/atomic"
 
 	"github.com/Chaoqun-Guo/ProvidAPT/internal/engine/collector"
+	"github.com/cilium/ebpf/ringbuf"
 )
 
 // ═══════════════════════════════════════════════════════════════
@@ -51,6 +53,7 @@ type WorkerPool struct {
 	eventCh      chan *collector.Event
 	errCh        chan error
 	started      atomic.Bool
+	stopOnce     sync.Once
 	stopCh       chan struct{}
 	wg           sync.WaitGroup
 	eventsParsed atomic.Int64
@@ -141,11 +144,14 @@ func (wp *WorkerPool) ErrCh() <-chan error {
 }
 
 // Stop gracefully shuts down all workers and the dispatcher.
+// Safe to call multiple times -subsequent calls are no-ops.
 func (wp *WorkerPool) Stop() {
-	close(wp.stopCh)
-	wp.wg.Wait()
-	close(wp.eventCh)
-	close(wp.errCh)
+	wp.stopOnce.Do(func() {
+		close(wp.stopCh)
+		wp.wg.Wait()
+		close(wp.eventCh)
+		close(wp.errCh)
+	})
 }
 
 // Stats returns performance counters.
@@ -172,6 +178,9 @@ func (d *Dispatcher) run(wp *WorkerPool) {
 
 		data, err := d.reader.ReadRaw()
 		if err != nil {
+			if errors.Is(err, ringbuf.ErrClosed) {
+				return
+			}
 			select {
 			case wp.errCh <- err:
 			default:
@@ -223,6 +232,10 @@ func (w *Worker) run() {
 		}
 
 		w.pool.eventsParsed.Add(1)
-		w.pool.eventCh <- parsed
+		select {
+		case w.pool.eventCh <- parsed:
+		case <-w.pool.stopCh:
+			return
+		}
 	}
 }

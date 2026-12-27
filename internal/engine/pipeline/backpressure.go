@@ -34,6 +34,7 @@ type PressureMonitor struct {
 	running  bool
 	stopCh   chan struct{}
 	stopOnce sync.Once
+	wg       sync.WaitGroup
 }
 
 // NewPressureMonitor creates a pressure monitor.
@@ -53,10 +54,7 @@ func NewPressureMonitor(maxMemMB uint64, onMid, onHigh func()) *PressureMonitor 
 	if maxMemMB > 0 {
 		m.maxMem = maxMemMB * 1024 * 1024
 	} else {
-		// Auto-detect: use 75% of total system RAM reported by Go
-		var mem runtime.MemStats
-		runtime.ReadMemStats(&mem)
-		// Use Sys as an upper bound approximation
+		// Auto-detect: use 75% of total system RAM.
 		total := detectSystemMemory()
 		m.maxMem = total * 3 / 4 // 75%
 	}
@@ -71,12 +69,14 @@ func (pm *PressureMonitor) Start() {
 		return
 	}
 	pm.running = true
+	pm.wg.Add(1)
 	pm.mu.Unlock()
 
 	go pm.loop()
 }
 
 func (pm *PressureMonitor) loop() {
+	defer pm.wg.Done()
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 
@@ -90,12 +90,13 @@ func (pm *PressureMonitor) loop() {
 	}
 }
 
-// Stop the monitoring goroutine.
+// Stop the monitoring goroutine and wait for it to exit.
 // Safe to call multiple times -subsequent calls are no-ops.
 func (pm *PressureMonitor) Stop() {
 	pm.stopOnce.Do(func() {
 		close(pm.stopCh)
 	})
+	pm.wg.Wait()
 }
 
 func (pm *PressureMonitor) check() {

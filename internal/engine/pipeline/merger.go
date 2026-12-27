@@ -39,6 +39,8 @@ func mergeKey(e *provenance.Edge) string {
 	return fmt.Sprintf("%s|%s|%s", e.Source, e.Target, e.Relation)
 }
 
+const mergeWindowMaxEntries = 50000
+
 // MergeWindow implements sliding-window deduplication and merging
 // of repeated provenance edges.  Within a configurable window (default
 // 5 seconds), identical edges (same source+target+relation) are
@@ -81,6 +83,9 @@ func (mw *MergeWindow) TryMerge(e *provenance.Edge) bool {
 
 	existing, ok := mw.entries[key]
 	if !ok {
+		if len(mw.entries) >= mergeWindowMaxEntries {
+			return false // window full; caller writes directly without unbounded growth
+		}
 		// First occurrence in this window -start tracking
 		mw.entries[key] = &MergedEdge{
 			Source:    e.Source,
@@ -115,13 +120,41 @@ func (mw *MergeWindow) Flush() (int, error) {
 	}
 
 	flushed := 0
-	for _, merged := range entries {
+	var firstErr error
+	var failed map[string]*MergedEdge
+	for k, merged := range entries {
+		if firstErr != nil {
+			if failed == nil {
+				failed = make(map[string]*MergedEdge)
+			}
+			failed[k] = merged
+			continue
+		}
 		if err := mw.flushFn(merged.toEdge()); err != nil {
-			return flushed, fmt.Errorf("flush merged edge: %w", err)
+			firstErr = fmt.Errorf("flush merged edge: %w", err)
+			failed = map[string]*MergedEdge{k: merged}
+			continue
 		}
 		flushed++
 	}
-	return flushed, nil
+	if len(failed) > 0 {
+		mw.mu.Lock()
+		for k, merged := range failed {
+			if cur, exists := mw.entries[k]; exists {
+				cur.Count += merged.Count
+				if merged.FirstSeen.Before(cur.FirstSeen) {
+					cur.FirstSeen = merged.FirstSeen
+				}
+				if merged.LastSeen.After(cur.LastSeen) {
+					cur.LastSeen = merged.LastSeen
+				}
+			} else if len(mw.entries) < mergeWindowMaxEntries {
+				mw.entries[k] = merged
+			}
+		}
+		mw.mu.Unlock()
+	}
+	return flushed, firstErr
 }
 
 // Pending returns the number of entries pending flush.
