@@ -62,17 +62,40 @@ static __always_inline bool is_external_ip(u32 addr) {
 	return true;
 }
 
+static __always_inline void add_taint(u32 pid, u32 flag) {
+	u32 *existing = bpf_map_lookup_elem(&taint_map, &pid);
+	u32 val = existing ? (*existing | flag) : flag;
+	bpf_map_update_elem(&taint_map, &pid, &val, BPF_ANY);
+}
+
+static __always_inline bool str_eq_prefix(const char *s, const char *p, u32 n) {
+#pragma unroll
+	for (u32 i = 0; i < n; i++) {
+		if (s[i] != p[i])
+			return false;
+	}
+	return true;
+}
+
 static __always_inline bool is_sensitive_path(const char *path, u32 max_len) {
-	char tmp[6];
+	char tmp[32] = {};
 	if (!path || max_len == 0)
 		return false;
 
 	bpf_probe_read_kernel_str(tmp, sizeof(tmp), path);
-	if (tmp[0] == '/' && tmp[1] == 'e' && tmp[2] == 't' && tmp[3] == 'c' && tmp[4] == '/')
+	if (str_eq_prefix(tmp, "/etc/", 5) ||
+	    str_eq_prefix(tmp, "/root/", 6) ||
+	    str_eq_prefix(tmp, "/home/", 6))
 		return true;
-	if (tmp[0] == '/' && tmp[1] == 'r' && tmp[2] == 'o' && tmp[3] == 'o' && tmp[4] == 't' && tmp[5] == '/')
+	if (str_eq_prefix(tmp, "shadow", 6) && tmp[6] == '\0')
 		return true;
-	if (tmp[0] == '/' && tmp[1] == 'h' && tmp[2] == 'o' && tmp[3] == 'm' && tmp[4] == 'e' && tmp[5] == '/')
+	if (str_eq_prefix(tmp, "passwd", 6) && tmp[6] == '\0')
+		return true;
+	if (str_eq_prefix(tmp, "sudoers", 7) && tmp[7] == '\0')
+		return true;
+	if (str_eq_prefix(tmp, "authorized_keys", 15) && tmp[15] == '\0')
+		return true;
+	if (str_eq_prefix(tmp, "id_rsa", 6) && (tmp[6] == '\0' || tmp[6] == '.'))
 		return true;
 	return false;
 }
@@ -161,8 +184,7 @@ int BPF_KPROBE(probe_file_open, struct file *file)
 		char tmp[PATH_MAX_LEN];
 		fill_file_path(file, tmp, sizeof(tmp));
 		if (is_sensitive_path(tmp, sizeof(tmp))) {
-			u32 taint = TAINT_FILE_WRITE;
-			bpf_map_update_elem(&taint_map, &pid, &taint, BPF_ANY);
+			add_taint(pid, TAINT_FILE_WRITE);
 		}
 	}
 
@@ -213,9 +235,8 @@ int BPF_KPROBE(probe_bprm_check, struct linux_binprm *bprm)
 			__u32 uv = BPF_CORE_READ(new_cred, uid.val);
 			__u32 ev = BPF_CORE_READ(new_cred, euid.val);
 			if (uv != ev) {
-				u32 taint = TAINT_SETUID;
 				e->flags |= EV_FLAG_EXEC_SETUID;
-				bpf_map_update_elem(&taint_map, &pid, &taint, BPF_ANY);
+				add_taint(pid, TAINT_SETUID);
 			}
 		}
 	}
@@ -233,6 +254,8 @@ int BPF_KPROBE(probe_task_alloc)
 SEC("kprobe/do_exit")
 int BPF_KPROBE(probe_task_free)
 {
+	u32 pid = bpf_get_current_pid_tgid() >> 32;
+	bpf_map_delete_elem(&taint_map, &pid);
 	return 0;
 }
 
@@ -277,8 +300,7 @@ int BPF_KPROBE(probe_socket_connect, int fd, struct sockaddr *uservaddr, int add
 		return 0;
 
 	if (is_external_ip(addr.sin_addr.s_addr)) {
-		u32 taint = TAINT_NET_CONNECT;
-		bpf_map_update_elem(&taint_map, &pid, &taint, BPF_ANY);
+		add_taint(pid, TAINT_NET_CONNECT);
 	}
 
 	e = bpf_ringbuf_reserve(&rb, sizeof(*e), 0);

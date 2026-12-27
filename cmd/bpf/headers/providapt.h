@@ -171,6 +171,6 @@ struct event {
 	char pathname[PATH_MAX_LEN];
 } __attribute__((packed));
 
-/* static_assert(sizeof(struct event) == 340, "struct event size mismatch"); */
+_Static_assert(sizeof(struct event) == 340, "struct event size mismatch");
 
 #endif /* __PROVIDAPT_H */

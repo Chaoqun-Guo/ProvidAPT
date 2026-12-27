@@ -18,7 +18,7 @@
 /* ── Dedup map — kernel-side frequency limiting ───────────
  * Key:   (pid << 32) | (event_type << 16) | (inode & 0xFFFF)
  * Value: [31:0]  accumulated count
- *        [63:32] last event timestamp (ns)
+ *        [63:32] last event tick (monotonic ns >> 20, ~1.05ms units)
  *
  * If the same (PID, event_type, target inode) repeats within
  * DEDUP_WINDOW_NS, only the counter is incremented — no ring
@@ -51,11 +51,15 @@ struct {
 /* ── fnv1a_32 — hash a string to u32 for hot_path map lookup ── */
 static __always_inline u32 fnv1a_32(const char *str, u32 max_len) {
 	u32 h = HASH_SEED;
+	u32 limit = max_len < 64 ? max_len : 64;
 #pragma unroll
-	for (u32 i = 0; i < max_len; i++) {
-		char c;
+	for (u32 i = 0; i < 64; i++) {
+		if (i >= limit)
+			break;
+		char c = 0;
 		bpf_probe_read_kernel(&c, 1, &str[i]);
-		if (c == 0) break;
+		if (c == 0)
+			break;
 		h ^= (u32)(unsigned char)c;
 		h *= 16777619U;
 	}
@@ -90,16 +94,17 @@ static __always_inline bool try_dedup(u32 pid, u32 event_type,
 
 	u64 key = dedup_key_fn(pid, event_type, inode);
 	u64 *entry = bpf_map_lookup_elem(&dedup_map, &key);
-	u64 now = bpf_ktime_get_ns();
+	u32 now_tick = (u32)(bpf_ktime_get_ns() >> 20);
+	const u32 window_ticks = (u32)(DEDUP_WINDOW_NS >> 20);
 
 	if (entry) {
 		u32 count = (u32)(*entry & 0xFFFFFFFF);
-		u64 last  = (*entry >> 32);
+		u32 last_tick = (u32)(*entry >> 32);
 
-		if ((now - last) < DEDUP_WINDOW_NS) {
+		if ((u32)(now_tick - last_tick) < window_ticks) {
 			/* Within 100ms window — merge */
 			count++;
-			u64 new_val = ((u64)now << 32) | count;
+			u64 new_val = ((u64)now_tick << 32) | count;
 			bpf_map_update_elem(&dedup_map, &key, &new_val,
 					    BPF_ANY);
 			return true;  /* merged — skip ring buffer */
@@ -108,7 +113,7 @@ static __always_inline bool try_dedup(u32 pid, u32 event_type,
 	}
 
 	/* First occurrence or window expired — record and report */
-	u64 init = ((u64)now << 32) | 1;
+	u64 init = ((u64)now_tick << 32) | 1;
 	bpf_map_update_elem(&dedup_map, &key, &init, BPF_ANY);
 	return false;  /* not merged — write to ring buffer */
 }

@@ -105,52 +105,47 @@ static __always_inline bool is_external_ip(u32 addr) {
 	return true;
 }
 
-/* ── is_sensitive_prefix — fast path prefix check ────── */
-static __always_inline bool is_sensitive_path(const char *path, u32 max_len) {
-#pragma unroll
-	for (u32 i = 0; i < max_len; i++) {
-		char c;
-		bpf_probe_read_kernel(&c, 1, &path[i]);
-		if (c == 0) break;
+/* ── add_taint — OR a taint flag into existing per-PID flags ─ */
+static __always_inline void add_taint(u32 pid, u32 flag) {
+	u32 *existing = bpf_map_lookup_elem(&taint_map, &pid);
+	u32 val = existing ? (*existing | flag) : flag;
+	bpf_map_update_elem(&taint_map, &pid, &val, BPF_ANY);
+}
 
-		/* Check "/etc/" at position 0 */
-		if (i == 0) {
-			char etc[5];
-			bpf_probe_read_kernel(etc, 5, path);
-			if (etc[0] == '/' && etc[1] == 'e' && etc[2] == 't' && etc[3] == 'c' && etc[4] == '/')
-				return true;
-		}
-		/* Check "/root/" */
-		if (i == 0) {
-			char root[6];
-			bpf_probe_read_kernel(root, 6, path);
-			if (root[0] == '/' && root[1] == 'r' && root[2] == 'o' && root[3] == 'o' && root[4] == 't' && root[5] == '/')
-				return true;
-		}
-		/* Check "/home/" */
-		if (i == 0) {
-			char home[6];
-			bpf_probe_read_kernel(home, 6, path);
-			if (home[0] == '/' && home[1] == 'h' && home[2] == 'o' && home[3] == 'm' && home[4] == 'e' && home[5] == '/')
-				return true;
-		}
-		/* Check for /etc/shadow anywhere */
-		if (c == 's') {
-			char shadow[7];
-			bpf_probe_read_kernel(shadow, 7, &path[i]);
-			if (shadow[0] == 's' && shadow[1] == 'h' && shadow[2] == 'a' &&
-			    shadow[3] == 'd' && shadow[4] == 'o' && shadow[5] == 'w')
-				return true;
-		}
-		/* Check for /etc/passwd */
-		if (c == 'p') {
-			char passwd[7];
-			bpf_probe_read_kernel(passwd, 7, &path[i]);
-			if (passwd[0] == 'p' && passwd[1] == 'a' && passwd[2] == 's' &&
-			    passwd[3] == 's' && passwd[4] == 'w' && passwd[5] == 'd')
-				return true;
-		}
+/* ── is_sensitive_path — bounded prefix/basename check ──── */
+static __always_inline bool str_eq_prefix(const char *s, const char *p, u32 n) {
+#pragma unroll
+	for (u32 i = 0; i < n; i++) {
+		if (s[i] != p[i])
+			return false;
 	}
+	return true;
+}
+
+static __always_inline bool is_sensitive_path(const char *path, u32 max_len) {
+	if (!path || max_len < 6)
+		return false;
+
+	char buf[32] = {};
+	bpf_probe_read_kernel_str(buf, sizeof(buf), path);
+
+	/* Absolute prefix checks (when full path is available). */
+	if (str_eq_prefix(buf, "/etc/", 5) ||
+	    str_eq_prefix(buf, "/root/", 6) ||
+	    str_eq_prefix(buf, "/home/", 6))
+		return true;
+
+	/* Basename checks (fill_file_path provides dentry->d_name.name). */
+	if (str_eq_prefix(buf, "shadow", 6) && buf[6] == '\0')
+		return true;
+	if (str_eq_prefix(buf, "passwd", 6) && buf[6] == '\0')
+		return true;
+	if (str_eq_prefix(buf, "sudoers", 7) && buf[7] == '\0')
+		return true;
+	if (str_eq_prefix(buf, "authorized_keys", 15) && buf[15] == '\0')
+		return true;
+	if (str_eq_prefix(buf, "id_rsa", 6) && (buf[6] == '\0' || buf[6] == '.'))
+		return true;
 	return false;
 }
 
@@ -217,34 +212,37 @@ static __always_inline void fill_file_payload(struct file_payload *fp, struct fi
 static __always_inline bool try_sample(u32 pid, u32 hook_id) {
 	u64 key = ((u64)pid << 32) | hook_id;
 	u64 *val = bpf_map_lookup_elem(&sample_counters, &key);
-	u64 now = bpf_ktime_get_ns();
+	u32 now_tick = (u32)(bpf_ktime_get_ns() >> 20);
+	const u32 interval_ticks = (u32)(SAMPLE_INTERVAL_NS >> 20);
 
 	if (val) {
-		u32 count  = (u32)(*val & 0xFFFFFFFF);
-		u64 last   = (*val >> 32);
+		u32 count     = (u32)(*val & 0xFFFFFFFF);
+		u32 last_tick = (u32)(*val >> 32);
 		u32 new_count = count + 1;
 
-		if (new_count >= SAMPLE_THRESHOLD || (now - last) >= SAMPLE_INTERVAL_NS) {
+		if (new_count >= SAMPLE_THRESHOLD || (u32)(now_tick - last_tick) >= interval_ticks) {
 			/* Emit aggregated sample event */
 			struct event *e = bpf_ringbuf_reserve(&rb, sizeof(*e), 0);
 			if (e) {
+				__builtin_memset(&e->payload, 0, sizeof(e->payload));
 				fill_event_hdr(e, EV_SAMPLE);
 				e->sample_hook_id = hook_id;
 				e->sample_count   = new_count;
+				e->pathname[0]    = '\0';
 				bpf_ringbuf_submit(e, 0);
 			}
 			/* Reset counter */
-			u64 reset = now << 32 | 1;
+			u64 reset = ((u64)now_tick << 32) | 1;
 			bpf_map_update_elem(&sample_counters, &key, &reset, BPF_ANY);
 			return false; /* sampled — caller skips individual event */
 		} else {
-			u64 update = ((u64)last << 32) | new_count;
+			u64 update = ((u64)last_tick << 32) | new_count;
 			bpf_map_update_elem(&sample_counters, &key, &update, BPF_ANY);
 			return false; /* sampled — merged into counter */
 		}
 	} else {
 		/* First occurrence — initialise counter and emit */
-		u64 init = (now << 32) | 1;
+		u64 init = ((u64)now_tick << 32) | 1;
 		bpf_map_update_elem(&sample_counters, &key, &init, BPF_ANY);
 		return true; /* emit full event */
 	}
@@ -330,9 +328,8 @@ int BPF_PROG(probe_bprm_check, struct linux_binprm *bprm)
 			__u32 uv = BPF_CORE_READ(new_cred, uid.val);
 			__u32 ev = BPF_CORE_READ(new_cred, euid.val);
 			if (uv != ev) {
-				u32 taint = TAINT_SETUID;
 				e->flags |= EV_FLAG_EXEC_SETUID;
-				bpf_map_update_elem(&taint_map, &pid, &taint, BPF_ANY);
+				add_taint(pid, TAINT_SETUID);
 			}
 		}
 	}
@@ -349,26 +346,21 @@ SEC("lsm.s/file_open")
 int BPF_PROG(probe_file_open, struct file *file)
 {
 	struct event *e;
+	struct file_payload fp;
+	char path[PATH_MAX_LEN];
 	u32 f_flags, type;
 	u32 pid = bpf_get_current_pid_tgid() >> 32;
 
 	if (!file || should_skip(pid)) return 0;
 
 	f_flags = BPF_CORE_READ(file, f_flags);
+	fill_file_path(file, path, sizeof(path));
+	fill_file_payload(&fp, file);
 
-	/* If writing, check if path is sensitive → set taint */
-	if (f_flags & (O_WRONLY | O_RDWR)) {
-		char tmp[PATH_MAX_LEN];
-		fill_file_path(file, tmp, sizeof(tmp));
-		if (is_sensitive_path(tmp, sizeof(tmp))) {
-			u32 taint = TAINT_FILE_WRITE;
-			bpf_map_update_elem(&taint_map, &pid, &taint, BPF_ANY);
-		}
+	/* If writing, check if path is sensitive → preserve existing taint flags */
+	if ((f_flags & (O_WRONLY | O_RDWR)) && is_sensitive_path(path, sizeof(path))) {
+		add_taint(pid, TAINT_FILE_WRITE);
 	}
-
-	/* Non-tainted processes: only emit create/modify events (not reads) */
-	if (get_detail(pid) < DETAIL_NORMAL && !(f_flags & (O_WRONLY | O_RDWR | O_CREAT)))
-		return 0;
 
 	/* Classify event type */
 	type = EV_FILE_OPEN;
@@ -377,20 +369,16 @@ int BPF_PROG(probe_file_open, struct file *file)
 		if (f_flags & O_CREAT) type = EV_FILE_CREATE;
 	}
 
+	/* Dedup: skip ring buffer if the same (pid, type, inode) repeated within 100ms */
+	if (try_dedup(pid, type, fp.inode, path, sizeof(path)))
+		return 0;
 
-		/* Dedup: skip ring buffer if repeated within 100ms */
-		{
-			char _p[PATH_MAX_LEN];
-			fill_file_path(file, _p, sizeof(_p));
-			if (try_dedup(pid, type, 0, _p, sizeof(_p)))
-				return 0;
-		}
 	e = bpf_ringbuf_reserve(&rb, sizeof(*e), 0);
 	if (!e) return 0;
 
 	fill_event_hdr(e, type);
-	fill_file_payload(&e->payload.file, file);
-	fill_file_path(file, e->pathname, sizeof(e->pathname));
+	e->payload.file = fp;
+	__builtin_memcpy(e->pathname, path, sizeof(e->pathname));
 
 	bpf_ringbuf_submit(e, 0);
 	return 0;
@@ -426,24 +414,26 @@ int BPF_PROG(probe_socket_connect, struct socket *sock, struct sockaddr *address
 	u32 pid = bpf_get_current_pid_tgid() >> 32;
 	if (should_skip(pid)) return 0;
 
-	if (!address || address->sa_family != AF_INET)
+	if (!address || BPF_CORE_READ(address, sa_family) != AF_INET)
 		return 0;
 
 	struct sockaddr_in *in = (struct sockaddr_in *)address;
 	u32 daddr = BPF_CORE_READ(in, sin_addr.s_addr);
 
 	if (is_external_ip(daddr)) {
-		u32 taint = TAINT_NET_CONNECT;
-		bpf_map_update_elem(&taint_map, &pid, &taint, BPF_ANY);
+		add_taint(pid, TAINT_NET_CONNECT);
 	}
 
 	e = bpf_ringbuf_reserve(&rb, sizeof(*e), 0);
 	if (!e) return 0;
 
 	fill_event_hdr(e, EV_NET_CONNECT);
+	e->payload.net.saddr = 0;
+	e->payload.net.sport = 0;
 	e->payload.net.daddr = daddr;
 	e->payload.net.dport = BPF_CORE_READ(in, sin_port);
 	e->payload.net.protocol = IPPROTO_TCP;
+	e->pathname[0] = '\0';
 	bpf_ringbuf_submit(e, 0);
 	return 0;
 }
