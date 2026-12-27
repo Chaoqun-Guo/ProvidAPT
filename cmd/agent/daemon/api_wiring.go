@@ -43,6 +43,7 @@ type controlPlaneDeps struct {
 	bpfLoader       *loader.Loader
 	graph           *provenance.Graph
 	pipe            *pipeline.Pipeline
+	ingestStages    *ingestStages
 	apt             *analyzer.Analyzer
 	notifyMgr       *notify.Manager
 	ticketClient    ticketing.Client
@@ -221,6 +222,7 @@ func registerControlPlane(deps controlPlaneDeps) (func(), string) {
 			StorageKeyConfigured:     strings.TrimSpace(cfg.Storage.KeyFile) != "",
 			OutputDir:                cfg.Output.Dir,
 			SupportBundleEnabled:     true,
+			IngestStages:             deps.ingestStages.stats(),
 		}
 		if !reporterStatus.LastAttempt.IsZero() {
 			diag.TelemetryLastAttempt = reporterStatus.LastAttempt.UTC().Format(time.RFC3339)

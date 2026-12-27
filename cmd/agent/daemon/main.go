@@ -438,6 +438,7 @@ func main() {
 		bpfLoader:       bpfLoader,
 		graph:           graph,
 		pipe:            pipe,
+		ingestStages:    stages,
 		apt:             apt,
 		notifyMgr:       notifyMgr,
 		ticketClient:    ticketClient,

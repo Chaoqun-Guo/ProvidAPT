@@ -9,6 +9,10 @@ import (
 )
 
 func TestProcessEnricherCachesProcessContext(t *testing.T) {
+	oldProcRoot := procRoot
+	t.Cleanup(func() { procRoot = oldProcRoot })
+	procRoot = t.TempDir()
+
 	enricher := NewProcessEnricher()
 	execEvent := &Event{
 		Type:    syscall.EventProcessExec,
@@ -103,6 +107,10 @@ func TestProcessEnricherDoesNotInferPseudoPathFromCwd(t *testing.T) {
 }
 
 func TestProcessEnricherPropagatesForkParentContext(t *testing.T) {
+	oldProcRoot := procRoot
+	t.Cleanup(func() { procRoot = oldProcRoot })
+	procRoot = t.TempDir()
+
 	enricher := NewProcessEnricher()
 	parent := &Event{Type: syscall.EventProcessExec, PID: 100, UID: 1000, GID: 1000, Comm: "bash", Cmdline: "bash attack.sh", Cwd: "/tmp/providapt"}
 	enricher.Enrich(parent)

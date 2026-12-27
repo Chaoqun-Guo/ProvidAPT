@@ -149,6 +149,22 @@ func (s *ingestStages) process(evt *collector.Event) {
 	}
 }
 
+func (s *ingestStages) stats() map[string]interface{} {
+	if s == nil {
+		return nil
+	}
+	return map[string]interface{}{
+		"filter":               s.filterEngine.Stats(),
+		"io_agg":               s.ioAgg.Stats(),
+		"dedup":                s.redundancy.Stats(),
+		"throttle":             s.throttle.Stats(),
+		"rate_limiter":         s.rateLimiter.Stats(),
+		"taint":                s.taintEngine.Stats(),
+		"supplychain_monitor":  s.pmMonitor.Stats(),
+		"supplychain_detector": s.scDetector.Stats(),
+	}
+}
+
 func (s *ingestStages) stop() {
 	if s == nil {
 		return
