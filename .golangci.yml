@@ -59,11 +59,6 @@ linters:
       - text: "SA1019"
         linters:
           - staticcheck
-      # The AI package intentionally uses British spelling in identifiers
-      # (Analyse, AnalysePrompt) and comments (neighbourhood, MITRE).
-      - path: internal/engine/ai/
-        linters:
-          - misspell
   settings:
     errcheck:
       # Single-value type assertions (without _,ok) panic on failure,
