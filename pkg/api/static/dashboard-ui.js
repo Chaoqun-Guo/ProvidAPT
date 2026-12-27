@@ -290,7 +290,26 @@ function renderEmptyDiagnostic(title, checks) {
 }
 
 function jsString(value) {
-  return String(value == null ? '' : value).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const escaped = String(value == null ? '' : value)
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n');
+  return escapeHTML(escaped);
+}
+
+function safeExternalURL(value) {
+  const raw = String(value == null ? '' : value).trim();
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw, window.location.origin);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch (e) {
+    return '';
+  }
+  return '';
 }
 
 function inlineJSONPayload(value) {

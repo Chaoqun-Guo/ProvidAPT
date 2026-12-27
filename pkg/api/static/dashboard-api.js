@@ -50,15 +50,30 @@ async function postJSONWithLeaderRetry(url, payload, retried) {
     headers: Object.assign({ 'Content-Type': 'application/json' }, requestHeaders()),
     body: JSON.stringify(payload),
   });
-  const data = await response.json();
+  let data = {};
+  const text = await response.text();
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch (e) {
+      data = { error: text.slice(0, 240) };
+    }
+  }
   if (response.status === 409 && data && data.leader_endpoint && !retried) {
     const leaderURL = leaderRequestURL(data.leader_endpoint, url);
-    updateAPIStatus('Current node is follower; retrying leader ' + data.leader_endpoint);
-    return postJSONWithLeaderRetry(leaderURL, payload, true);
+    if (leaderURL) {
+      updateAPIStatus('Current node is follower; retrying leader ' + data.leader_endpoint);
+      return postJSONWithLeaderRetry(leaderURL, payload, true);
+    }
   }
   if (!response.ok) {
     const authz = response.status === 401 || response.status === 403;
-    const err = new Error(authz ? 'Request blocked by the running daemon' : sanitizeAPIErrorText(data.error || response.statusText));
+    const msg = response.status === 401
+      ? 'Authentication required — sign in through the configured proxy or provide trusted identity headers'
+      : (response.status === 403
+        ? 'Access denied for your current role'
+        : sanitizeAPIErrorText(data.error || response.statusText));
+    const err = new Error(msg);
     err.status = response.status;
     err.url = url;
     if (!authz) reportAPIError('POST', url, err);
@@ -69,12 +84,19 @@ async function postJSONWithLeaderRetry(url, payload, retried) {
 }
 
 function leaderRequestURL(leaderEndpoint, originalURL) {
-  const original = new URL(originalURL, window.location.origin);
-  const leader = new URL(leaderEndpoint, window.location.origin);
-  leader.pathname = original.pathname;
-  leader.search = original.search;
-  leader.hash = '';
-  return leader.toString();
+  try {
+    const original = new URL(originalURL, window.location.origin);
+    const leader = new URL(leaderEndpoint, window.location.origin);
+    if (leader.protocol !== 'http:' && leader.protocol !== 'https:') {
+      return '';
+    }
+    leader.pathname = original.pathname;
+    leader.search = original.search;
+    leader.hash = '';
+    return leader.toString();
+  } catch (e) {
+    return '';
+  }
 }
 
 async function fetchJSONAnyStatus(url) {
@@ -98,8 +120,10 @@ async function responseError(response, url) {
   const err = new Error(message);
   err.status = response.status;
   err.url = url;
-  if (response.status === 401 || response.status === 403) {
-    err.message = 'Request blocked by the running daemon';
+  if (response.status === 401) {
+    err.message = 'Authentication required — sign in through the configured proxy or provide trusted identity headers';
+  } else if (response.status === 403) {
+    err.message = 'Access denied for your current role';
   } else {
     err.message = sanitizeAPIErrorText(err.message);
   }

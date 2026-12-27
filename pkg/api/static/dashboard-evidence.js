@@ -219,19 +219,23 @@ async function loadDeliveries() {
       list.innerHTML = '<div class="loading">No delivery attempts yet. Configure notifiers or SIEM delivery, then use Test SIEM or Replay All.</div>';
     } else {
       list.innerHTML = source.slice(0, 8).map(item => {
+        const ticketURL = safeExternalURL(item.ticket_url);
         const ticket = item.ticket_key
-          ? '<a class="ticket-link" href="' + (item.ticket_url || '#') + '" target="_blank" rel="noreferrer">' + item.ticket_key + '</a>'
+          ? (ticketURL
+            ? '<a class="ticket-link" href="' + escapeHTML(ticketURL) + '" target="_blank" rel="noreferrer">' + escapeHTML(item.ticket_key) + '</a>'
+            : '<span class="ticket-link">' + escapeHTML(item.ticket_key) + '</span>')
           : '';
+        const itemID = jsString(item.id || '');
         const actions = currentRole === 'admin' && item.status === 'dead_letter'
           ? '<span class="delivery-inline-actions">' +
-            "<button onclick=\"prepareDeliveryAction('replay', '" + (item.id || '') + "')\">Replay</button>" +
-            "<button class=\"secondary\" onclick=\"prepareDeliveryAction('create_ticket', '" + (item.id || '') + "')\">Create Ticket</button>" +
+            '<button onclick="prepareDeliveryAction(\'replay\', \'' + itemID + '\')">Replay</button>' +
+            '<button class="secondary" onclick="prepareDeliveryAction(\'create_ticket\', \'' + itemID + '\')">Create Ticket</button>' +
             '</span>'
           : '';
         return '<div class="alert-item">' +
-          '<span class="alert-sev ' + (item.status === 'dead_letter' ? 'sev-critical' : 'sev-medium') + '">' + (item.status || 'delivered') + '</span>' +
-          '<span class="alert-msg">' + (item.notifier || 'notifier') + ' · ' + (item.pattern || 'alert') + ' · attempt ' + (item.attempt || 1) + '/' + (item.max_attempts || 1) + (item.error ? (' · ' + item.error) : '') + (ticket ? (' · ' + ticket) : '') + '</span>' +
-          '<span class="alert-time">' + formatTime(item.last_attempt_at) + '</span>' +
+          '<span class="alert-sev ' + (item.status === 'dead_letter' ? 'sev-critical' : 'sev-medium') + '">' + escapeHTML(item.status || 'delivered') + '</span>' +
+          '<span class="alert-msg">' + escapeHTML(item.notifier || 'notifier') + ' · ' + escapeHTML(item.pattern || 'alert') + ' · attempt ' + escapeHTML(item.attempt || 1) + '/' + escapeHTML(item.max_attempts || 1) + (item.error ? (' · ' + escapeHTML(item.error)) : '') + (ticket ? (' · ' + ticket) : '') + '</span>' +
+          '<span class="alert-time">' + escapeHTML(formatTime(item.last_attempt_at)) + '</span>' +
           actions +
           '</div>';
       }).join('');
@@ -241,18 +245,21 @@ async function loadDeliveries() {
         historyList.innerHTML = '<div class="loading">No delivery actions recorded yet</div>';
       } else {
         historyList.innerHTML = history.slice(0, 10).map(item => {
+          const ticketURL = safeExternalURL(item.ticket_url);
           const ticket = item.ticket_key
-            ? '<a class="ticket-link" href="' + (item.ticket_url || '#') + '" target="_blank" rel="noreferrer">' + item.ticket_key + '</a>'
+            ? (ticketURL
+              ? '<a class="ticket-link" href="' + escapeHTML(ticketURL) + '" target="_blank" rel="noreferrer">' + escapeHTML(item.ticket_key) + '</a>'
+              : '<span class="ticket-link">' + escapeHTML(item.ticket_key) + '</span>')
             : '';
-          const actor = item.actor ? ' · ' + item.actor : '';
-          const note = item.note ? ' · note: ' + item.note : '';
+          const actor = item.actor ? ' · ' + escapeHTML(item.actor) : '';
+          const note = item.note ? ' · note: ' + escapeHTML(item.note) : '';
           const counts = item.processed
-            ? ' · ' + (item.succeeded || 0) + ' ok / ' + (item.skipped || 0) + ' skipped / ' + (item.failed || 0) + ' failed'
+            ? ' · ' + escapeHTML(item.succeeded || 0) + ' ok / ' + escapeHTML(item.skipped || 0) + ' skipped / ' + escapeHTML(item.failed || 0) + ' failed'
             : '';
           return '<div class="alert-item">' +
-            '<span class="alert-sev ' + (String(item.status || '').indexOf('failed') >= 0 ? 'sev-critical' : 'sev-low') + '">' + (item.action || 'action') + '</span>' +
-            '<span class="alert-msg">' + (item.message || item.status || 'done') + actor + (item.delivery_id ? (' · ' + item.delivery_id) : '') + note + counts + (ticket ? (' · ' + ticket) : '') + '</span>' +
-            '<span class="alert-time">' + formatTime(item.performed_at) + '</span>' +
+            '<span class="alert-sev ' + (String(item.status || '').indexOf('failed') >= 0 ? 'sev-critical' : 'sev-low') + '">' + escapeHTML(item.action || 'action') + '</span>' +
+            '<span class="alert-msg">' + escapeHTML(item.message || item.status || 'done') + actor + (item.delivery_id ? (' · ' + escapeHTML(item.delivery_id)) : '') + note + counts + (ticket ? (' · ' + ticket) : '') + '</span>' +
+            '<span class="alert-time">' + escapeHTML(formatTime(item.performed_at)) + '</span>' +
             '</div>';
         }).join('');
       }

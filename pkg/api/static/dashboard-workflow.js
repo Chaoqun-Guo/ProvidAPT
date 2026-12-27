@@ -294,15 +294,15 @@ function selectWorkflowAlert(alertKey) {
 
 function renderWorkflowAlert(a, alertKey) {
   const sev = a.severity || 'info';
-  const sla = a.sla_status ? (' · SLA ' + escapeHTML(a.sla_status)) : '';
+  const sla = a.sla_status ? ('SLA ' + a.sla_status) : '';
   const encoded = inlineJSONPayload(a || {});
   const headline = escapeHTML(truncateText(a.headline || a.pattern || 'Alert', 150));
-  const meta = [
-    'status ' + escapeHTML(a.status || 'open'),
-    a.assignee ? ('assignee ' + escapeHTML(a.assignee)) : '',
-    'count x' + escapeHTML(a.count || 1),
-    sla ? sla.replace(/^ · /, '') : '',
-    a.hostname || a.agent_id || a.source ? ('source ' + escapeHTML(a.hostname || a.agent_id || a.source)) : '',
+  const metaText = [
+    'status ' + (a.status || 'open'),
+    a.assignee ? ('assignee ' + a.assignee) : '',
+    'count x' + (a.count || 1),
+    sla,
+    a.hostname || a.agent_id || a.source ? ('source ' + (a.hostname || a.agent_id || a.source)) : '',
   ].filter(Boolean).join(' · ');
   const key = alertKey || workflowAlertKey(a, 0);
   const selected = selectedWorkflowAlertKey === key ? ' selected' : '';
@@ -311,7 +311,7 @@ function renderWorkflowAlert(a, alertKey) {
     '<span class="alert-sev ' + getSeverityClass(sev) + '">' + formatSeverity(sev) + '</span>' +
     '<span class="workflow-alert-main">' +
       '<span class="workflow-alert-title">' + headline + '</span>' +
-      '<span class="workflow-alert-meta">' + escapeHTML(truncateText(meta, 170)) + '</span>' +
+      '<span class="workflow-alert-meta">' + escapeHTML(truncateText(metaText, 170)) + '</span>' +
     '</span>' +
     '<span class="alert-time">' + formatTime(a.sla_deadline || a.last_seen || a.last_notified_at) + '</span>' +
     '<span class="workflow-alert-actions">' + workflowSelectButton(key) + '<button class="secondary" onclick="event.stopPropagation(); showAlertDetailsEncoded(\'' + encoded + '\')">Details</button></span>' +

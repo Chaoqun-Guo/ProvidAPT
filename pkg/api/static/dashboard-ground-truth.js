@@ -382,8 +382,9 @@ function renderGroundTruthRecord(record) {
   const traceLink = nodeID
     ? '<button class="secondary" onclick="openTraceViewer(\'' + jsString(nodeID) + '\')">Open Trace</button>'
     : '';
-  const mitreLink = record.mitre_url
-    ? '<a href="' + escapeHTML(record.mitre_url) + '" target="_blank" rel="noreferrer">MITRE</a>'
+  const mitreURL = safeExternalURL(record.mitre_url);
+  const mitreLink = mitreURL
+    ? '<a href="' + escapeHTML(mitreURL) + '" target="_blank" rel="noreferrer">MITRE</a>'
     : '';
   const eventLink = record.expected_event || record.command || record.actor
     ? '<a href="/api/v1/events/search?pattern=' + encodeURIComponent(record.actor || record.expected_event || record.command || '') + '&limit=50" target="_blank" rel="noreferrer">Events</a>'

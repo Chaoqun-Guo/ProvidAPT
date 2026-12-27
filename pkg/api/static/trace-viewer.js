@@ -6,13 +6,39 @@ const canvas = document.getElementById('canvas');
 const wrap = document.getElementById('canvasWrap');
 const layoutState = { mode: 'tree', typeFilter: 'all', collapsedTypes: new Set(), searchQuery: '', pathFocus: new Set() };
 
+function sanitizeAndMountSVG(rawSVG) {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(rawSVG, 'image/svg+xml');
+  const root = doc.documentElement;
+  if (!root || root.nodeName.toLowerCase() !== 'svg' || doc.querySelector('parsererror')) {
+    throw new Error('invalid SVG payload');
+  }
+  const blockedTags = ['script', 'foreignobject', 'iframe', 'object', 'embed', 'link'];
+  blockedTags.forEach(tag => {
+    Array.from(root.querySelectorAll(tag)).forEach(el => el.remove());
+  });
+  Array.from(root.querySelectorAll('*')).concat([root]).forEach(el => {
+    Array.from(el.attributes).forEach(attr => {
+      const name = attr.name.toLowerCase();
+      const val = String(attr.value || '').trim().toLowerCase();
+      if (name.startsWith('on')) {
+        el.removeAttribute(attr.name);
+      } else if ((name === 'href' || name === 'xlink:href' || name === 'src') &&
+        (val.startsWith('javascript:') || val.startsWith('vbscript:') || val.startsWith('data:text/html'))) {
+        el.removeAttribute(attr.name);
+      }
+    });
+  });
+  canvas.replaceChildren(document.importNode(root, true));
+}
+
 fetch(traceFetchURL(), { cache: 'no-store' })
   .then(response => {
     if (!response.ok) throw new Error('HTTP ' + response.status);
     return response.text();
   })
   .then(svg => {
-    canvas.innerHTML = svg;
+    sanitizeAndMountSVG(svg);
     summarizeTrace();
     bindTraceDetails();
     fitWidth();
@@ -284,7 +310,7 @@ function showFallback(message) {
     })
     .then(svg => {
       const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
-      canvas.innerHTML = '<iframe class="fallback-frame" src="' + url.replace(/"/g, '&quot;') + '" title="Raw trace SVG fallback"></iframe>';
+      canvas.innerHTML = '<iframe class="fallback-frame" sandbox="" src="' + escapeHTML(url) + '" title="Raw trace SVG fallback"></iframe>';
       window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     })
     .catch(error => {
