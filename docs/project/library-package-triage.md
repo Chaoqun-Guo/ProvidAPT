@@ -1,38 +1,26 @@
-# Library Package Triage (Unwired from Binaries)
+# Library Package Triage (Updated After Integration)
 
-Inventory of the 22 `internal/` and `pkg/` packages not transitively imported by any `cmd/*` binary after removing 21 zero-reference orphan packages in commit `19c33ee`.
+After removing 21 zero-reference orphan packages (`19c33ee`) and wiring all 11 previously deferred library packages into `cmd/*` binaries, **65 / 76 (86%)** of `internal/` and `pkg/` packages are transitively reachable from `cmd/*` on `linux/amd64`.
 
-## Summary
+## Newly Wired Packages (11)
+
+| Package | Integrated Into | Role |
+| --- | --- | --- |
+| `internal/engine/query` | `pkg/api` (`GET/POST /api/v1/graph/query`) | ProvQL query execution against provenance graph |
+| `internal/engine/filter` | `cmd/agent/daemon/ingest_stages.go` | Baseline/reputation evaluation telemetry |
+| `internal/engine/fold` | `cmd/agent/daemon/ingest_stages.go` | IO aggregation, redundancy check, adaptive throttle controller |
+| `internal/engine/ratelimit` | `cmd/agent/daemon/ingest_stages.go` | Event drop-pressure tracking (no kernel map mutation by default) |
+| `internal/engine/taint` | `cmd/agent/daemon/ingest_stages.go` | External socket, fork, read/write taint propagation and alerts |
+| `internal/policy/supplychain` | `cmd/agent/daemon/ingest_stages.go` | Package-manager session and untrusted binary execution monitoring |
+| `internal/storage/grpcexport` | `cmd/agent/daemon/compliance_siem.go` | CEF and ASIM JSON formatting in SIEM test event export |
+| `internal/engine/forensic` | `cmd/cli/providapt-heal` (`-forensic`) | Binary hash/anomaly summary and YARA availability check |
+| `internal/engine/memforensic` | `cmd/cli/providapt-heal` (`-forensic`) | Memory scanner readiness check |
+| `internal/policy/selfheal` | `cmd/agent/watchdog` (`-selfheal`) | Optional eBPF self-healing monitor (off by default) |
+| `internal/storage/export` | `cmd/collector` (`--export-addr`) | Optional cross-host socket export client |
+
+## Remaining Standalone Packages (11)
 
 | Disposition | Count | Packages |
 | --- | ---: | --- |
-| Keep — covered by CI / integration tests / examples | 8 | `compact`, `edgereduce`, `deception`, `response`, `rulescanner`, `stitcher/dist`, `stitcher/orch`, `pkg/client` |
-| Keep (deferred) — referenced by Makefile or architecture docs | 11 | `filter`, `fold`, `forensic`, `memforensic`, `query`, `ratelimit`, `taint`, `selfheal`, `supplychain`, `storage/export`, `storage/grpcexport` |
-| Keep (deferred) — plugin SDK examples / docs | 3 | `pkg/plugin/scoring`, `pkg/plugin/sigma`, `pkg/plugin/threatintel` |
-
-## Detailed Matrix
-
-| Package | Files | Non-test LOC | External References | Recommended Next Action |
-| --- | ---: | ---: | --- | --- |
-| `internal/engine/compact` | 3 | 650 | `.github/workflows/ci.yml` | Keep; evaluate wiring into `storage` compaction |
-| `internal/engine/edgereduce` | 1 | 301 | `.github/workflows/ci.yml`, `Makefile` | Keep; evaluate wiring into ingestion pipeline |
-| `internal/engine/filter` | 3 | 549 | `docs/architecture/system-architecture.md` | Decide: wire into collector or archive |
-| `internal/engine/fold` | 3 | 506 | `docs/architecture/system-architecture.md` | Decide: wire into graph builder or archive |
-| `internal/engine/forensic` | 3 | 376 | `Makefile` | Consolidate with `memforensic` (both shell out to YARA) |
-| `internal/engine/memforensic` | 5 | 1,541 | `Makefile`, `docs/architecture/overview.md` | Consolidate with `forensic` or wire into alert responder |
-| `internal/engine/query` | 3 | 940 | `Makefile` | Consolidate with `internal/engine/graphquery` (ProvQL) |
-| `internal/engine/ratelimit` | 1 | 364 | `Makefile` | Decide: replace/wire with collector or remove |
-| `internal/engine/taint` | 1 | 443 | `Makefile`, `docs/architecture/system-architecture.md` | Decide: wire into analyzer or archive |
-| `internal/policy/deception` | 4 | 1,197 | `.github/workflows/ci.yml`, `Makefile`, `deception.bpf.c` | Keep paired with `cmd/bpf/probes/lsm/deception.bpf.c` |
-| `internal/policy/response` | 4 | 714 | `.github/workflows/ci.yml` | Keep; consolidate overlap with `internal/policy/heal` |
-| `internal/policy/rulescanner` | 4 | 1,286 | `.github/workflows/ci.yml`, `Makefile` | Keep; consolidate overlap with `internal/policy/sigma` |
-| `internal/policy/selfheal` | 3 | 842 | `Makefile` | Decide: wire into watchdog/daemon or archive |
-| `internal/policy/supplychain` | 5 | 1,387 | `Makefile`, `docs/architecture/overview.md` | Decide: wire into CLI/daemon or archive |
-| `internal/stitcher/dist` | 3 | 498 | `test/integration/dist_test.go` | Keep (integration tested) |
-| `internal/stitcher/orch` | 3 | 380 | `test/integration/orch_test.go` | Keep (integration tested) |
-| `internal/storage/export` | 4 | 620 | `docs/architecture/system-architecture.md` | Decide: wire into `providaptctl` or archive |
-| `internal/storage/grpcexport` | 2 | 455 | `Makefile`, `docs/architecture/system-architecture.md` | Decide: wire into daemon/collector or archive |
-| `pkg/client` | 1 | 235 | `examples/client-status/main.go` | Keep (public SDK example) |
-| `pkg/plugin/scoring` | 1 | 302 | `docs/developer/plugin-development.md` | Keep (plugin contract reference) |
-| `pkg/plugin/sigma` | 1 | 244 | `docs/developer/plugin-development.md` | Keep (plugin contract reference) |
-| `pkg/plugin/threatintel` | 1 | 264 | `docs/developer/plugin-development.md` | Keep (plugin contract reference) |
+| CI / integration test / SDK example | 8 | `internal/engine/compact`, `internal/engine/edgereduce`, `internal/policy/deception`, `internal/policy/response`, `internal/policy/rulescanner`, `internal/stitcher/dist`, `internal/stitcher/orch`, `pkg/client` |
+| Plugin contract reference | 3 | `pkg/plugin/scoring`, `pkg/plugin/sigma`, `pkg/plugin/threatintel` |

@@ -506,6 +506,21 @@ func TestPprofRestrictedToLoopbackWithoutTrustedAuth(t *testing.T) {
 	}
 }
 
+func TestGraphQueryEndpoint(t *testing.T) {
+	ts := testServer(t)
+
+	// Missing query returns 400.
+	if w := apiGet(ts, "/api/v1/graph/query"); w.Code != http.StatusBadRequest {
+		t.Fatalf("empty query status = %d, want %d", w.Code, http.StatusBadRequest)
+	}
+
+	// Valid ProvQL query executes against the provenance graph.
+	w := apiGet(ts, "/api/v1/graph/query?q="+url.QueryEscape("MATCH (p:Process) RETURN p"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("valid query status = %d: %s", w.Code, w.Body.String())
+	}
+}
+
 func TestRateLimiterEvictsIdleBuckets(t *testing.T) {
 	rl := newRateLimiter(10, 10)
 	rl.buckets["stale-ip"] = &tokenBucket{

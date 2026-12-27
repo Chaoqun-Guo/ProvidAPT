@@ -24,7 +24,40 @@ import (
 
 	"github.com/Chaoqun-Guo/ProvidAPT/internal/engine/backtrace"
 	"github.com/Chaoqun-Guo/ProvidAPT/internal/engine/provenance"
+	"github.com/Chaoqun-Guo/ProvidAPT/internal/engine/query"
 )
+
+func (s *Server) handleGraphQuery(w http.ResponseWriter, r *http.Request) error {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return json.NewEncoder(w).Encode(map[string]string{"error": "method not allowed"})
+	}
+	rawQuery := strings.TrimSpace(r.URL.Query().Get("q"))
+	if rawQuery == "" && r.Method == http.MethodPost {
+		var req struct {
+			Query string `json:"query"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("decode query: %v", err)})
+		}
+		rawQuery = strings.TrimSpace(req.Query)
+	}
+	if rawQuery == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		return json.NewEncoder(w).Encode(map[string]string{"error": "query parameter q is required"})
+	}
+	if s.graph == nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return json.NewEncoder(w).Encode(map[string]string{"error": "provenance graph not initialized"})
+	}
+	result, err := query.NewExecutor(s.graph).Execute(rawQuery)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+	}
+	return json.NewEncoder(w).Encode(result)
+}
 
 func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()

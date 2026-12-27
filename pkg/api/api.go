@@ -530,6 +530,7 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("/api/v1/control/alerts", s.jsonHandler(s.handleAlertWorkflow))
 	mux.HandleFunc("/api/v1/control/deliveries", s.jsonHandler(s.handleNotifyDeliveries))
 	mux.HandleFunc("/api/v1/graph/export", s.jsonHandler(s.handleExport))
+	mux.HandleFunc("/api/v1/graph/query", s.jsonHandler(s.handleGraphQuery))
 	mux.HandleFunc("/api/v1/graph/node/", s.jsonHandler(s.handleNode)) // parsed from path
 	mux.HandleFunc("/api/v1/alerts", s.jsonHandler(s.handleAlerts))
 	mux.HandleFunc("/api/v1/alerts/", s.jsonHandler(s.handleAlerts))

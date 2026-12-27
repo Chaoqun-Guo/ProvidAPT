@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Chaoqun-Guo/ProvidAPT/internal/storage/grpcexport"
 	"github.com/Chaoqun-Guo/ProvidAPT/internal/version"
 	"github.com/Chaoqun-Guo/ProvidAPT/pkg/api"
 	"github.com/Chaoqun-Guo/ProvidAPT/pkg/audit"
@@ -607,9 +608,19 @@ func writeSIEMTestEvent(cfg *config.Config, outboxPath, actor, note string) (api
 	}
 	defer func() { _ = f.Close() }()
 	var line []byte
-	if strings.EqualFold(status.Format, "cef") {
-		line = []byte(fmt.Sprintf("CEF:0|ProvidAPT|ProvidAPT|%s|siem_test|SIEM test event|1|act=%s msg=%s\n", version.String(), sanitizeCEF(actor), sanitizeCEF(note)))
-	} else {
+	exportEvt := &grpcexport.ExportEvent{
+		Timestamp: time.Now().UTC().UnixNano(),
+		EventType: 10,
+		Comm:      sanitizeCEF(actor),
+		Pathname:  sanitizeCEF(note),
+		Score:     10,
+	}
+	switch strings.ToLower(status.Format) {
+	case "cef":
+		line = []byte(grpcexport.FormatCEF(exportEvt) + "\n")
+	case "asim":
+		line = []byte(grpcexport.FormatASIMJSON(exportEvt) + "\n")
+	default:
 		line, err = json.Marshal(event)
 		if err != nil {
 			status.LastStatus = "failed"

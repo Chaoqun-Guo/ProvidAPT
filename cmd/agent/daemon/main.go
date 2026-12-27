@@ -364,6 +364,8 @@ func main() {
 	logx.System().Info("event store configured", "path", pipeCfg.StorePath, "merge_window", pipeCfg.MergeWindow.String())
 
 	// ── APT analyzer ────────────────────────────────────
+	stages := newIngestStages()
+	defer stages.stop()
 	aptCfg := analyzer.DefaultConfig()
 	if cfg.Analyzer.ScanInterval.Duration > 0 {
 		aptCfg.ScanInterval = time.Duration(cfg.Analyzer.ScanInterval.Duration)
@@ -547,6 +549,7 @@ loop:
 				}
 			}
 			evt.Enrich()
+			stages.process(evt)
 			pipe.AddEvent(evt)
 			if err := writer.Write(evt); err != nil {
 				logx.System().Error("event write error", "error", err)

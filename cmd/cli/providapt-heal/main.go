@@ -58,6 +58,7 @@ func main() {
 		firewall  = flag.Bool("firewall", false, "Block C2 IPs via iptables/nftables")
 		output    = flag.String("output", "", "Save impact report to file")
 		maxDepth  = flag.Int("depth", 5, "Max traversal depth")
+		forensic  = flag.Bool("forensic", false, "Collect binary/YARA/memory forensic capability summary for PID")
 		jsonOut   = flag.Bool("json", false, "Output in JSON format")
 	)
 	flag.Usage = usage
@@ -84,6 +85,17 @@ func main() {
 	fmt.Printf("  Analyzing impact from %s...\n\n", clioutput.Infof("%s", startNode))
 
 	report := heal.AssessImpact(graph, startNode, *maxDepth)
+	if *forensic && *pid > 0 {
+		summary := runForensicSummary(*pid)
+		if clioutput.IsJSONMode() {
+			clioutput.PrintJSON(map[string]interface{}{
+				"impact":   report,
+				"forensic": summary,
+			})
+			return
+		}
+		fmt.Printf("  Forensic summary (pid=%d): %v\n\n", *pid, summary)
+	}
 
 	if clioutput.IsJSONMode() {
 		clioutput.PrintJSON(report)

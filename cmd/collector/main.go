@@ -22,6 +22,7 @@ import (
 	detect "github.com/Chaoqun-Guo/ProvidAPT/internal/policy/blastradius"
 	"github.com/Chaoqun-Guo/ProvidAPT/internal/stitcher/server"
 	"github.com/Chaoqun-Guo/ProvidAPT/internal/stitcher/stitch"
+	"github.com/Chaoqun-Guo/ProvidAPT/internal/storage/export"
 	store "github.com/Chaoqun-Guo/ProvidAPT/internal/storage/graphdb"
 )
 
@@ -38,10 +39,21 @@ var (
 
 func main() {
 	port := 8722
-	if len(os.Args) > 1 && os.Args[1] == "--port" && len(os.Args) > 2 {
-		if p, err := strconv.Atoi(os.Args[2]); err == nil {
-			port = p
+	exportAddr := ""
+	for i := 1; i < len(os.Args)-1; i++ {
+		switch os.Args[i] {
+		case "--port":
+			if p, err := strconv.Atoi(os.Args[i+1]); err == nil {
+				port = p
+			}
+		case "--export-addr":
+			exportAddr = os.Args[i+1]
 		}
+	}
+	if exportAddr != "" {
+		expClient := export.NewClient(export.ClientConfig{ServerAddr: exportAddr})
+		expClient.Start()
+		defer expClient.Stop()
 	}
 
 	mux := http.NewServeMux()

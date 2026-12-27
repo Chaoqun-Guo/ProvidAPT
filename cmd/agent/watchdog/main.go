@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Chaoqun-Guo/ProvidAPT/internal/policy/selfheal"
 	"github.com/Chaoqun-Guo/ProvidAPT/internal/version"
 	"github.com/Chaoqun-Guo/ProvidAPT/pkg/logx"
 	"github.com/Chaoqun-Guo/ProvidAPT/pkg/supportbundle"
@@ -28,6 +29,7 @@ func main() {
 		agentPath  = flag.String("agent", "/usr/local/sbin/providaptd", "Path to proviAPT agent binary")
 		configPath = flag.String("config", "/etc/providapt/providapt.toml", "Agent config path")
 		interval   = flag.Duration("interval", 5*time.Second, "Health check interval")
+		enableHeal = flag.Bool("selfheal", false, "Enable eBPF self-healing monitor")
 	)
 	flag.Parse()
 
@@ -38,7 +40,14 @@ func main() {
 		"agent", *agentPath,
 		"config", *configPath,
 		"interval", interval.String(),
+		"selfheal", *enableHeal,
 	)
+
+	if *enableHeal {
+		healer := selfheal.New(selfheal.DefaultConfig())
+		healer.Start()
+		defer healer.Stop()
+	}
 
 	// Remove memlock for eBPF map access
 	if err := rlimit.RemoveMemlock(); err != nil {
