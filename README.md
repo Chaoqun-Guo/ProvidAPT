@@ -6,7 +6,7 @@ supports detection, investigation, audit, support, ticketing, and
 upgrade workflows for production operations.
 
 [![Go Version](https://img.shields.io/badge/Go-1.25+-blue)](https://golang.org)
-[![Release](https://img.shields.io/badge/Release-v1.2.3--rc.1-orange)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/Release-v1.2.3-orange)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-Apache--2.0-green)](LICENSE)
 
 ## Overview
@@ -86,8 +86,8 @@ build/ebpf/*.bpf.o            # Compiled eBPF programs
 
 ## Release Status
 
-- Current release target: `v1.2.3-rc.1`
-- Release notes: `docs/developer/release-notes-v1.2.3-rc.1.md`
+- Current release target: `v1.2.3`
+- Release notes: `docs/developer/release-notes-v1.2.3-rc.1.md` (historical RC notes)
 - Release checklist: `docs/developer/release-readiness.md`
 - Product changelog: `CHANGELOG.md`
 

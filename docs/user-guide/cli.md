@@ -1,6 +1,6 @@
 # CLI Reference
 
-This document covers the main ProvidAPT command-line tools in the `v1.2.3-rc.1` release line.
+This document covers the main ProvidAPT command-line tools in the `v1.2.3` release line.
 
 ## Tools
 

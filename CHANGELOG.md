@@ -2,6 +2,22 @@
 
 All notable changes to ProvidAPT are documented here.
 
+## v1.2.3 (2026-08-29)
+
+### Security
+
+- Enforced fail-closed trusted-header authentication (401 on missing identity, least-privilege `auditor` default role).
+- Hardened upgrade download/verification (blocked local file reads and link-local SSRF, capped download size, enforced signature verification when keys are configured).
+- Hardened mTLS configuration loading to fail closed instead of falling back to self-signed certs or unverified client certs.
+- Added `transport.NewGrpcClientWithTLSStrict` and migrated telemetry reporting to fail closed on TLS config errors.
+- Fixed firewall command argument injection and invalid btrfs rollback behavior in `internal/policy/heal`.
+- Upgraded `golang.org/x/net`, `google.golang.org/grpc`, `github.com/klauspost/compress`, and `golang.org/x/text` to resolve all reachable `govulncheck` vulnerabilities.
+
+### Changed
+
+- Reordered API middleware (`recovery -> logging -> cors -> rateLimit -> auth -> authorization`), added HTTP server timeouts, and added idle bucket eviction to the rate limiter.
+- Pruned 21 unreferenced orphan packages and decomposed `cmd/agent/daemon/main.go` and `pkg/api/api.go` into focused files.
+
 ## v1.2.3-rc.1 (2026-07-19)
 
 ### Added

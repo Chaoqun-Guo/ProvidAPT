@@ -1,6 +1,6 @@
 # ProvidAPT System Architecture
 
-This document describes the current production architecture of ProvidAPT for the `v1.2.3-rc.1` release line.
+This document describes the current production architecture of ProvidAPT for the `v1.2.3` release line.
 
 ## Layered Model
 

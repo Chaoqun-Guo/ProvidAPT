@@ -64,13 +64,14 @@ jobs:
 
       - name: Run release-scoped validation
         run: |
-          go test ./pkg/ticketing ./pkg/config ./pkg/api ./pkg/notify ./pkg/telemetry ./pkg/alertflow
-          go test ./pkg/archive ./pkg/backup ./internal/storage/format ./internal/engine/container
-          go test ./pkg/releasecheck ./pkg/controlplaneha ./cmd/cli/providaptctl ./cmd/cli/providapt-sign
-          go test ./internal/policy/rulescanner ./internal/policy/response ./internal/policy/deception
-          go test ./internal/storage/store ./internal/engine/compact ./internal/stitcher/graphsketch ./internal/engine/edgereduce
-          GOOS=linux go test -c ./cmd/agent/daemon
-          GOOS=linux go test -c -tags bpf ./cmd/agent/daemon
+          go test -race ./pkg/ticketing ./pkg/config ./pkg/api ./pkg/notify ./pkg/telemetry ./pkg/alertflow
+          go test -race ./pkg/archive ./pkg/backup ./internal/storage/format ./internal/engine/container
+          go test -race ./pkg/releasecheck ./pkg/controlplaneha ./cmd/cli/providaptctl ./cmd/cli/providapt-sign
+          go test -race ./internal/policy/rulescanner ./internal/policy/response ./internal/policy/deception
+          go test -race ./internal/storage/store ./internal/engine/compact ./internal/stitcher/graphsketch ./internal/engine/edgereduce
+          go test -count=1 ./...
+          go test -c -tags bpf ./cmd/agent/daemon
+          go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
       - name: PostgreSQL HA integration
         run: |
