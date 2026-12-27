@@ -31,7 +31,7 @@ func (h *Healer) recordReloadFailure(msg string) {
 	h.failCnt++
 	h.healthy = false
 
-	h.auditLog = append(h.auditLog, AuditEvent{
+	h.appendAuditLocked(AuditEvent{
 		Timestamp: now,
 		Type:      "reload",
 		Severity:  "CRITICAL",
@@ -42,7 +42,7 @@ func (h *Healer) recordReloadFailure(msg string) {
 	// Trip circuit breaker if threshold exceeded (3 failures in window)
 	if h.cbFailures >= 3 {
 		h.cbTrippedAt = now
-		h.auditLog = append(h.auditLog, AuditEvent{
+		h.appendAuditLocked(AuditEvent{
 			Timestamp: now,
 			Type:      "reload",
 			Severity:  "CRITICAL",

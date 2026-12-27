@@ -153,6 +153,13 @@ func (pe *ProcessEnricher) pruneLocked() {
 			delete(pe.cache, pid)
 		}
 	}
+	// Hard cap during fork storms when all entries are newer than cutoff.
+	for pid := range pe.cache {
+		if len(pe.cache) <= pe.maxItems {
+			return
+		}
+		delete(pe.cache, pid)
+	}
 }
 
 // Enrich adds cross-referenced metadata to a raw event.

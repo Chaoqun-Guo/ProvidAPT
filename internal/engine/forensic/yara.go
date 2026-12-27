@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // ═══════════════════════════════════════════════════════════════
@@ -76,8 +77,14 @@ func (ys *YARAScanner) ScanFile(path string) *YARAResult {
 	}
 
 	// Build command: yara -w -m <rules> <file>
+	timeout := time.Duration(ys.cfg.Timeout) * time.Second
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
 	args := []string{"-w", "-m", "-j", ys.cfg.RulesPath, path}
-	cmd := exec.CommandContext(context.Background(), ys.cfg.Binary, args...)
+	cmd := exec.CommandContext(ctx, ys.cfg.Binary, args...)
 
 	output, err := cmd.CombinedOutput()
 	if err != nil {

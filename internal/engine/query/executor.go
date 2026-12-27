@@ -42,8 +42,13 @@ func (e *Executor) Execute(queryStr string) (*Result, error) {
 	return e.Run(q)
 }
 
+const maxQueryResultRows = 10000
+
 // Run executes a parsed query.
 func (e *Executor) Run(q *Query) (*Result, error) {
+	if q == nil || q.Match == nil || len(q.Match.Nodes) == 0 {
+		return nil, fmt.Errorf("query has no MATCH node pattern")
+	}
 	start := time.Now()
 	result := &Result{}
 
@@ -54,6 +59,17 @@ func (e *Executor) Run(q *Query) (*Result, error) {
 		} else {
 			result.Columns = append(result.Columns, p.Variable)
 		}
+	}
+
+	// Build adjacency index once per query instead of copying all edges per DFS step.
+	type adjEdge struct {
+		edge   *provenance.Edge
+		nextID string
+	}
+	adj := make(map[string][]adjEdge)
+	for _, edge := range e.graph.Edges() {
+		adj[edge.Source] = append(adj[edge.Source], adjEdge{edge: edge, nextID: edge.Target})
+		adj[edge.Target] = append(adj[edge.Target], adjEdge{edge: edge, nextID: edge.Source})
 	}
 
 	// DFS traversal from the first node pattern
@@ -72,86 +88,55 @@ func (e *Executor) Run(q *Query) (*Result, error) {
 		candidates = append(candidates, n)
 	}
 
+	var traverse func(node *provenance.Node, nodeIdx, edgeIdx int, bindings map[string]*provenance.Node)
+	traverse = func(node *provenance.Node, nodeIdx, edgeIdx int, bindings map[string]*provenance.Node) {
+		if len(result.Rows) >= maxQueryResultRows {
+			return
+		}
+		bindings[q.Match.Nodes[nodeIdx].Variable] = node
+		if nodeIdx >= len(q.Match.Nodes)-1 {
+			result.Rows = append(result.Rows, e.buildRow(bindings, q.Match))
+			return
+		}
+		edgeRel := q.Match.Edges[edgeIdx].Relation
+		provRel := relationMapping[edgeRel]
+		nextLabel := q.Match.Nodes[nodeIdx+1].Label
+		nextSubtype := labelToSubtype[nextLabel]
+
+		for _, item := range adj[node.ID] {
+			if len(result.Rows) >= maxQueryResultRows {
+				return
+			}
+			if provRel != "" && item.edge.Relation != provRel {
+				continue
+			}
+			if q.During != nil && (item.edge.Timestamp.Before(q.During.Start) || item.edge.Timestamp.After(q.During.End)) {
+				continue
+			}
+			targetNode, ok := e.graph.LookupNode(item.nextID)
+			if !ok || targetNode == nil {
+				continue
+			}
+			if nextSubtype != "" && targetNode.Subtype != nextSubtype {
+				continue
+			}
+			if !e.matchesWhere(targetNode, q.Match.Nodes[nodeIdx+1].Variable, q.Where) {
+				continue
+			}
+			traverse(targetNode, nodeIdx+1, edgeIdx+1, copyBindings(bindings))
+		}
+	}
+
 	// For each candidate, traverse the path
 	for _, startNode := range candidates {
-		rows := e.traverse(startNode, q.Match, 0, 0, q.Where, q.During, make(map[string]*provenance.Node))
-		result.Rows = append(result.Rows, rows...)
+		if len(result.Rows) >= maxQueryResultRows {
+			break
+		}
+		traverse(startNode, 0, 0, make(map[string]*provenance.Node))
 	}
 
 	result.Elapsed = time.Since(start)
 	return result, nil
-}
-
-// traverse performs DFS along the pattern path.
-func (e *Executor) traverse(
-	node *provenance.Node,
-	path *PathPattern,
-	nodeIdx int,
-	edgeIdx int,
-	where []Condition,
-	during *TimeWindow,
-	bindings map[string]*provenance.Node,
-) []*ResultRow {
-
-	// Bind this node
-	bindings[path.Nodes[nodeIdx].Variable] = node
-
-	// If we've matched all nodes, produce a result
-	if nodeIdx >= len(path.Nodes)-1 {
-		return []*ResultRow{e.buildRow(bindings, path)}
-	}
-
-	// Get the expected edge relation
-	edgeRel := path.Edges[edgeIdx].Relation
-	provRel := relationMapping[edgeRel]
-
-	// Get next node label
-	nextLabel := path.Nodes[nodeIdx+1].Label
-	nextSubtype := labelToSubtype[nextLabel]
-
-	// Traverse forward and reverse edges
-	var rows []*ResultRow
-	for _, edge := range e.graph.Edges() {
-		var targetNode *provenance.Node
-		var ok bool
-
-		if edge.Source == node.ID {
-			// Forward traversal: source → target
-			targetNode, ok = e.graph.LookupNode(edge.Target)
-		} else if edge.Target == node.ID {
-			// Reverse traversal: target → source
-			targetNode, ok = e.graph.LookupNode(edge.Source)
-		} else {
-			continue
-		}
-		if provRel != "" && edge.Relation != provRel {
-			continue
-		}
-
-		if !ok || targetNode == nil {
-			continue
-		}
-		if nextSubtype != "" && targetNode.Subtype != nextSubtype {
-			continue
-		}
-		// Apply WHERE on target
-		if !e.matchesWhere(targetNode, path.Nodes[nodeIdx+1].Variable, where) {
-			continue
-		}
-
-		// Apply DURING filter on edge timestamp
-		if during != nil {
-			if edge.Timestamp.Before(during.Start) || edge.Timestamp.After(during.End) {
-				continue
-			}
-		}
-
-		// Recurse
-		childRows := e.traverse(targetNode, path, nodeIdx+1, edgeIdx+1, where, during, copyBindings(bindings))
-		rows = append(rows, childRows...)
-	}
-
-	return rows
 }
 
 // matchesWhere checks a node against WHERE conditions for its variable.

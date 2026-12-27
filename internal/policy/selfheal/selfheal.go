@@ -8,6 +8,7 @@
 package selfheal
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"log"
@@ -21,7 +22,10 @@ import (
 	"github.com/cilium/ebpf"
 )
 
-const selfHealCommandTimeout = 10 * time.Second
+const (
+	selfHealCommandTimeout = 10 * time.Second
+	selfHealMaxAuditLog    = 1000
+)
 
 // ═══════════════════════════════════════════════════════════════
 // Configuration
@@ -82,6 +86,8 @@ type Healer struct {
 	checkCnt   int64
 	failCnt    int64
 	reloadCnt  int64
+	startOnce  sync.Once
+	stopOnce   sync.Once
 	stopCh     chan struct{}
 	wg         sync.WaitGroup
 	// Circuit breaker for reload storms
@@ -126,7 +132,7 @@ func (h *Healer) LoadBpfObject(path string) error {
 	if err != nil {
 		return fmt.Errorf("read bpf object %s: %w", path, err)
 	}
-	spec, err := ebpf.LoadCollectionSpecFromReader(strings.NewReader(string(data)))
+	spec, err := ebpf.LoadCollectionSpecFromReader(bytes.NewReader(data))
 	if err != nil {
 		return fmt.Errorf("parse %s: %w", path, err)
 	}
@@ -173,11 +179,13 @@ func New(cfg *Config) *Healer {
 
 // Start begins background monitoring.
 func (h *Healer) Start() {
-	h.wg.Add(2)
-	go h.checkLoop()
-	go h.cleanupLoop()
-	log.Printf("[heal] started (check=%v, cleanup=%v, reload=%v)",
-		h.cfg.CheckInterval, h.cfg.MapCleanupInterval, h.cfg.EnableAutoReload)
+	h.startOnce.Do(func() {
+		h.wg.Add(2)
+		go h.checkLoop()
+		go h.cleanupLoop()
+		log.Printf("[heal] started (check=%v, cleanup=%v, reload=%v)",
+			h.cfg.CheckInterval, h.cfg.MapCleanupInterval, h.cfg.EnableAutoReload)
+	})
 }
 
 func (h *Healer) checkLoop() {
@@ -211,9 +219,21 @@ func (h *Healer) cleanupLoop() {
 }
 
 // Stop gracefully shuts down.
+// Safe to call multiple times — subsequent calls are no-ops.
 func (h *Healer) Stop() {
-	close(h.stopCh)
+	h.stopOnce.Do(func() {
+		close(h.stopCh)
+	})
 	h.wg.Wait()
+}
+
+func (h *Healer) appendAuditLocked(evt AuditEvent) {
+	if len(h.auditLog) >= selfHealMaxAuditLog {
+		copy(h.auditLog, h.auditLog[1:])
+		h.auditLog[len(h.auditLog)-1] = evt
+		return
+	}
+	h.auditLog = append(h.auditLog, evt)
 }
 
 // ─── Integrity check ────────────────────────────────────────
@@ -239,7 +259,7 @@ func (h *Healer) runCheck() {
 	h.healthy = allFound
 	if !allFound {
 		h.failCnt++
-		h.auditLog = append(h.auditLog, AuditEvent{
+		h.appendAuditLocked(AuditEvent{
 			Timestamp: time.Now(),
 			Type:      "fail",
 			Severity:  "CRITICAL",
@@ -298,18 +318,13 @@ func (h *Healer) checkProgram(name string) bool {
 	return h.checkProgramBPFTool(name)
 }
 
-// checkProgramBPFTool is the legacy fallback using bpftool CLI.
+// checkProgramBPFTool is the legacy fallback using bpffs and bpftool CLI.
 func (h *Healer) checkProgramBPFTool(name string) bool {
-	data, err := os.ReadFile(fmt.Sprintf("/proc/self/fd/%d", 0))
-	if err == nil && len(data) > 0 {
-		// If /proc is available, try to verify via bpffs.
-		// bpffs is typically mounted at /sys/fs/bpf.
-		entries, err := os.ReadDir("/sys/fs/bpf")
-		if err == nil {
-			for _, e := range entries {
-				if strings.Contains(e.Name(), name) {
-					return true
-				}
+	// First check bpffs directly without blocking on stdin.
+	if entries, err := os.ReadDir("/sys/fs/bpf"); err == nil {
+		for _, e := range entries {
+			if strings.Contains(e.Name(), name) {
+				return true
 			}
 		}
 	}
@@ -348,24 +363,25 @@ func (h *Healer) reloadPrograms() {
 		h.cbTrippedAt = time.Time{}
 		h.cbFirstFailAt = time.Time{}
 	}
-	h.mu.Unlock()
-
 	h.reloadCnt++
-	h.auditLog = append(h.auditLog, AuditEvent{
+	reloadCount := h.reloadCnt
+	h.appendAuditLocked(AuditEvent{
 		Timestamp: now,
 		Type:      "reload",
 		Severity:  "WARNING",
 		Message:   "Initiating eBPF program reload",
 	})
+	auditStore := h.auditStore
+	h.mu.Unlock()
 
-	if h.auditStore != nil {
-		if err := h.auditStore.Log(audit.Entry{
+	if auditStore != nil {
+		if err := auditStore.Log(audit.Entry{
 			Category: audit.CatIntegrity,
 			Severity: "WARNING",
 			Message:  "Initiating eBPF program reload",
 			Source:   "selfheal",
 			Details: map[string]interface{}{
-				"reload_count": h.reloadCnt,
+				"reload_count": reloadCount,
 			},
 		}); err != nil {
 			log.Printf("[heal] audit log failed: %v", err)
@@ -375,14 +391,17 @@ func (h *Healer) reloadPrograms() {
 	// Try cilium/ebpf library reload first.
 	if h.loadAndAttachEBPF() {
 		h.resetCircuitBreaker()
-		h.auditLog = append(h.auditLog, AuditEvent{
+		h.mu.Lock()
+		h.appendAuditLocked(AuditEvent{
 			Timestamp: time.Now(),
 			Type:      "reload",
 			Severity:  "INFO",
 			Message:   "eBPF programs reloaded via cilium/ebpf",
 		})
+		auditStore = h.auditStore
+		h.mu.Unlock()
 		log.Printf("[heal] eBPF programs reloaded via cilium/ebpf")
-		if h.auditStore != nil {
+		if auditStore != nil {
 			h.logAudit(audit.Entry{
 				Category: audit.CatIntegrity,
 				Severity: "INFO",
@@ -396,6 +415,10 @@ func (h *Healer) reloadPrograms() {
 	// Fallback: custom reload command.
 	if h.cfg.ReloadCmd != "" {
 		parts := strings.Fields(h.cfg.ReloadCmd)
+		if len(parts) == 0 {
+			h.recordReloadFailure("Reload cmd is empty")
+			return
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), selfHealCommandTimeout)
 		cmd := exec.CommandContext(ctx, parts[0], parts[1:]...)
 		output, err := cmd.CombinedOutput()
@@ -437,7 +460,7 @@ func (h *Healer) loadAndAttachEBPF() bool {
 		if err != nil {
 			continue
 		}
-		spec, err := ebpf.LoadCollectionSpecFromReader(strings.NewReader(string(data)))
+		spec, err := ebpf.LoadCollectionSpecFromReader(bytes.NewReader(data))
 		if err != nil {
 			log.Printf("[heal] load spec from %s: %v", path, err)
 			continue
@@ -519,14 +542,17 @@ func (h *Healer) reloadBPFTool() {
 		}
 	}
 	h.resetCircuitBreaker()
-	h.auditLog = append(h.auditLog, AuditEvent{
+	h.mu.Lock()
+	h.appendAuditLocked(AuditEvent{
 		Timestamp: time.Now(),
 		Type:      "reload",
 		Severity:  "INFO",
 		Message:   "eBPF programs reloaded via bpftool",
 	})
+	auditStore := h.auditStore
+	h.mu.Unlock()
 	log.Printf("[heal] eBPF programs reloaded via bpftool")
-	if h.auditStore != nil {
+	if auditStore != nil {
 		h.logAudit(audit.Entry{
 			Category: audit.CatIntegrity,
 			Severity: "INFO",
@@ -540,14 +566,17 @@ func (h *Healer) reloadBPFTool() {
 
 // runCleanup cleans stale BPF map entries and verifies config maps.
 func (h *Healer) runCleanup() {
-	h.auditLog = append(h.auditLog, AuditEvent{
+	h.mu.Lock()
+	h.appendAuditLocked(AuditEvent{
 		Timestamp: time.Now(),
 		Type:      "cleanup",
 		Severity:  "INFO",
 		Message:   "Running BPF map cleanup",
 	})
+	auditStore := h.auditStore
+	h.mu.Unlock()
 
-	if h.auditStore != nil {
+	if auditStore != nil {
 		h.logAudit(audit.Entry{
 			Category: audit.CatIntegrity,
 			Severity: "INFO",
@@ -625,14 +654,17 @@ func (h *Healer) verifyMapBPFTool(name string) {
 
 // logMapFail logs a map verification failure.
 func (h *Healer) logMapFail(name, msg string) {
-	h.auditLog = append(h.auditLog, AuditEvent{
+	h.mu.Lock()
+	h.appendAuditLocked(AuditEvent{
 		Timestamp: time.Now(),
 		Type:      "fail",
 		Severity:  "WARNING",
 		Message:   fmt.Sprintf("Map %s: %s", name, msg),
 	})
+	auditStore := h.auditStore
+	h.mu.Unlock()
 	log.Printf("[heal] map %s: %s", name, msg)
-	if h.auditStore != nil {
+	if auditStore != nil {
 		h.logAudit(audit.Entry{
 			Category: audit.CatIntegrity,
 			Severity: "WARNING",

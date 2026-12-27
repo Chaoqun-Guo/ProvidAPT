@@ -71,12 +71,20 @@ func DefaultGRPCConfig() *GRPCExporterConfig {
 	}
 }
 
+const (
+	grpcExportMaxBuffer   = 10000
+	grpcExportHTTPTimeout = 30 * time.Second
+)
+
 // GRPCExporter manages streaming export to a remote server.
 type GRPCExporter struct {
 	cfg       *GRPCExporterConfig
 	mu        sync.Mutex
+	startOnce sync.Once
 	stopOnce  sync.Once
 	buffer    []*ExportEvent
+	client    *http.Client
+	flushCh   chan struct{}
 	stopCh    chan struct{}
 	wg        sync.WaitGroup
 	totalSent int64
@@ -94,18 +102,22 @@ func NewGRPCExporter(cfg *GRPCExporterConfig) *GRPCExporter {
 		cfg.FlushInterval = 5 * time.Second
 	}
 	return &GRPCExporter{
-		cfg:    cfg,
-		buffer: make([]*ExportEvent, 0, cfg.BatchSize),
-		stopCh: make(chan struct{}),
+		cfg:     cfg,
+		buffer:  make([]*ExportEvent, 0, cfg.BatchSize),
+		client:  &http.Client{Timeout: grpcExportHTTPTimeout},
+		flushCh: make(chan struct{}, 1),
+		stopCh:  make(chan struct{}),
 	}
 }
 
 // Start begins the background flush goroutine.
 func (e *GRPCExporter) Start() {
-	e.wg.Add(1)
-	go e.flushLoop()
-	log.Printf("[export] gRPC exporter started → %s (batch=%d, interval=%v)",
-		e.cfg.RemoteAddr, e.cfg.BatchSize, e.cfg.FlushInterval)
+	e.startOnce.Do(func() {
+		e.wg.Add(1)
+		go e.flushLoop()
+		log.Printf("[export] gRPC exporter started → %s (batch=%d, interval=%v)",
+			e.cfg.RemoteAddr, e.cfg.BatchSize, e.cfg.FlushInterval)
+	})
 }
 
 // Export queues an event for gRPC export.  Thread-safe.
@@ -120,12 +132,20 @@ func (e *GRPCExporter) Export(evt *ExportEvent) bool {
 	}
 
 	e.mu.Lock()
-	e.buffer = append(e.buffer, evt)
+	if len(e.buffer) >= grpcExportMaxBuffer {
+		copy(e.buffer, e.buffer[1:])
+		e.buffer[len(e.buffer)-1] = evt
+	} else {
+		e.buffer = append(e.buffer, evt)
+	}
 	shouldFlush := len(e.buffer) >= e.cfg.BatchSize
 	e.mu.Unlock()
 
 	if shouldFlush {
-		go e.flush()
+		select {
+		case e.flushCh <- struct{}{}:
+		default:
+		}
 	}
 	return true
 }
@@ -143,16 +163,25 @@ func (e *GRPCExporter) flush() {
 
 	if err := e.sendBatch(batch); err != nil {
 		log.Printf("[export] gRPC send error: %v (queued %d events)", err, len(batch))
-		// Re-queue for retry
+		// Re-queue for retry within buffer cap
 		e.mu.Lock()
-		e.buffer = append(e.buffer, batch...)
+		space := grpcExportMaxBuffer - len(e.buffer)
+		if space > 0 {
+			if len(batch) > space {
+				batch = batch[len(batch)-space:]
+			}
+			e.buffer = append(batch, e.buffer...)
+		}
 		e.mu.Unlock()
 		return
 	}
 
+	e.mu.Lock()
 	e.totalSent += int64(len(batch))
+	totalSent := e.totalSent
+	e.mu.Unlock()
 	log.Printf("[export] sent %d events to %s (total: %d)",
-		len(batch), e.cfg.RemoteAddr, e.totalSent)
+		len(batch), e.cfg.RemoteAddr, totalSent)
 }
 
 // sendBatch posts events to the remote server via HTTP.
@@ -163,12 +192,18 @@ func (e *GRPCExporter) sendBatch(batch []*ExportEvent) error {
 	if err != nil {
 		return fmt.Errorf("json marshal: %w", err)
 	}
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url, bytes.NewReader(data))
+	ctx, cancel := context.WithTimeout(context.Background(), grpcExportHTTPTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(data))
 	if err != nil {
 		return fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	client := e.client
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("http post: %w", err)
 	}
@@ -189,6 +224,8 @@ func (e *GRPCExporter) flushLoop() {
 	for {
 		select {
 		case <-ticker.C:
+			e.flush()
+		case <-e.flushCh:
 			e.flush()
 		case <-e.stopCh:
 			e.flush()

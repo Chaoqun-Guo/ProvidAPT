@@ -15,6 +15,12 @@ import (
 // Server — central collector that receives telemetry from agents
 // ═══════════════════════════════════════════════════════════════
 
+const (
+	serverMaxBodyBytes    = 4 << 20 // 4 MiB
+	serverMaxSocketEvents = 10000
+	serverMaxStitchedEdge = 10000
+)
+
 // Server receives telemetry from multiple agents and runs the
 // cross-host correlation engine.
 type Server struct {
@@ -25,6 +31,7 @@ type Server struct {
 	recentSockets map[string][]*SocketEvent // agentID → events (last 5 min)
 	stitchedEdges []*CrossHostEdge
 	stitchEnabled bool
+	stitcher      *Stitcher
 
 	mux    *http.ServeMux
 	stopCh chan struct{}
@@ -37,6 +44,7 @@ func NewServer(addr string) *Server {
 		recentSockets: make(map[string][]*SocketEvent),
 		stitchedEdges: make([]*CrossHostEdge, 0),
 		stitchEnabled: true,
+		stitcher:      NewStitcher(),
 		stopCh:        make(chan struct{}),
 	}
 	s.mux = s.router()
@@ -54,34 +62,52 @@ func (s *Server) router() *http.ServeMux {
 // Start begins listening.
 func (s *Server) Start() error {
 	log.Printf("[export/server] listening on %s (stitching=%v)", s.addr, s.stitchEnabled)
-	return http.ListenAndServe(s.addr, s.mux)
+	srv := &http.Server{
+		Addr:              s.addr,
+		Handler:           s.mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	return srv.ListenAndServe()
 }
 
 // ── Handlers ────────────────────────────────────────────────
 
 func (s *Server) handleSocketEvents(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, serverMaxBodyBytes)
 	var batch []*SocketEvent
 	if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
+	cutoff := time.Now().Add(-5 * time.Minute).UnixNano()
 	s.mu.Lock()
 	s.socketEvents = append(s.socketEvents, batch...)
+	if len(s.socketEvents) > serverMaxSocketEvents {
+		s.socketEvents = append([]*SocketEvent(nil), s.socketEvents[len(s.socketEvents)-serverMaxSocketEvents:]...)
+	}
 	for _, evt := range batch {
 		key := evt.AgentID
 		s.recentSockets[key] = append(s.recentSockets[key], evt)
-		// Keep only last 5 minutes
-		cutoff := time.Now().Add(-5 * time.Minute).UnixNano()
-		for len(s.recentSockets[key]) > 0 && s.recentSockets[key][0].Timestamp < cutoff {
-			s.recentSockets[key] = s.recentSockets[key][1:]
+	}
+	for key, events := range s.recentSockets {
+		for len(events) > 0 && events[0].Timestamp < cutoff {
+			events = events[1:]
+		}
+		if len(events) == 0 {
+			delete(s.recentSockets, key)
+		} else {
+			s.recentSockets[key] = events
 		}
 	}
 	s.mu.Unlock()
 
-	// Run lateral movement stitching
+	// Run lateral movement stitching using the persistent stitcher.
 	if s.stitchEnabled {
-		go s.stitchEvents(batch)
+		s.stitchEvents(batch)
 	}
 
 	if err := json.NewEncoder(w).Encode(ReportAck{

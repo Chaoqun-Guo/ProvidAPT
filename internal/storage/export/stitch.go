@@ -146,8 +146,15 @@ func (st *Stitcher) matchLateral(evt *SocketEvent) {
 
 				key := fmt.Sprintf("%s→%s", edge.SourceNode, edge.TargetNode)
 				if !st.edgeIndex[key] {
+					if len(st.edges) >= serverMaxStitchedEdge {
+						old := st.edges[0]
+						delete(st.edgeIndex, fmt.Sprintf("%s→%s", old.SourceNode, old.TargetNode))
+						copy(st.edges, st.edges[1:])
+						st.edges[len(st.edges)-1] = edge
+					} else {
+						st.edges = append(st.edges, edge)
+					}
 					st.edgeIndex[key] = true
-					st.edges = append(st.edges, edge)
 					log.Printf("[stitch] LATERAL: %s → %s (ssh=%s, conf=%.2f, delta=%v)",
 						edge.SourceNode, edge.TargetNode,
 						spawn.ParentComm, edge.Confidence, diff)
@@ -233,12 +240,22 @@ func extractHost(ip string) string {
 
 // stitchEvents is called by the server when new socket events arrive.
 func (s *Server) stitchEvents(batch []*SocketEvent) {
-	stitcher := NewStitcher()
-	for _, evt := range batch {
-		stitcher.IngestSocketEvent(evt)
+	if s.stitcher == nil {
+		s.mu.Lock()
+		if s.stitcher == nil {
+			s.stitcher = NewStitcher()
+		}
+		s.mu.Unlock()
 	}
+	for _, evt := range batch {
+		s.stitcher.IngestSocketEvent(evt)
+	}
+	edges := s.stitcher.StitchedEdges()
 
 	s.mu.Lock()
-	s.stitchedEdges = append(s.stitchedEdges, stitcher.StitchedEdges()...)
+	if len(edges) > serverMaxStitchedEdge {
+		edges = edges[len(edges)-serverMaxStitchedEdge:]
+	}
+	s.stitchedEdges = edges
 	s.mu.Unlock()
 }

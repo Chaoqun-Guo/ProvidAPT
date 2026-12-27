@@ -12,6 +12,7 @@ import (
 	"log"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // ─────────────────────────────────────────────────────────────────
@@ -135,7 +136,13 @@ func (ms *MemoryScanner) scanWithYARA(dump *MemDumpResult) []ScanMatch {
 	args := []string{"-w", "-m", "-j", "-s", ms.cfg.YARARulesPath}
 
 	// Write to stdin pipe.
-	cmd := exec.CommandContext(context.Background(), ms.cfg.YARABinary, args...)
+	timeout := time.Duration(ms.cfg.YARATimeout) * time.Second
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, ms.cfg.YARABinary, args...)
 	cmd.Stdin = bytes.NewReader(combined)
 
 	output, err := cmd.CombinedOutput()
