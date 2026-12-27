@@ -15,14 +15,14 @@ async function loadPolicies() {
         historyList.innerHTML = '<div class="loading">No policy actions recorded yet</div>';
       } else {
         historyList.innerHTML = actions.slice(0, 8).map(item => {
-          const actor = item.actor ? ' · ' + item.actor : '';
-          const note = item.note ? ' · note: ' + item.note : '';
-          const target = item.target_id ? ' · ' + item.target_id : '';
+          const actor = item.actor ? ' · ' + escapeHTML(item.actor) : '';
+          const note = item.note ? ' · note: ' + escapeHTML(item.note) : '';
+          const target = item.target_id ? ' · ' + escapeHTML(item.target_id) : '';
           const encoded = jsString(JSON.stringify(item || {}));
           return '<div class="alert-item clickable" tabindex="0" role="button" onclick="showPolicyActionDetails(\'' + encoded + '\')">' +
-            '<span class="alert-sev ' + (String(item.status || '').indexOf('fail') >= 0 ? 'sev-critical' : 'sev-low') + '">' + (item.action || 'action') + '</span>' +
-            '<span class="alert-msg">' + (item.message || item.status || 'done') + actor + target + note + '</span>' +
-            '<span class="alert-time">' + formatTime(item.performed_at) + '</span>' +
+            '<span class="alert-sev ' + (String(item.status || '').indexOf('fail') >= 0 ? 'sev-critical' : 'sev-low') + '">' + escapeHTML(item.action || 'action') + '</span>' +
+            '<span class="alert-msg">' + escapeHTML(item.message || item.status || 'done') + actor + target + note + '</span>' +
+            '<span class="alert-time">' + escapeHTML(formatTime(item.performed_at)) + '</span>' +
             '</div>';
         }).join('');
       }

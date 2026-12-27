@@ -23,18 +23,18 @@ async function loadSupportBundles() {
     if (data.last_bundle_path) {
       items.push('<div class="alert-item">' +
         '<span class="alert-sev sev-medium">latest</span>' +
-        '<span class="alert-msg">' + (data.last_archive_path || data.last_bundle_path || '--') + (data.redacted ? ' · redacted zip' : '') + (data.last_reason ? (' · ' + data.last_reason) : '') + '</span>' +
-        '<span class="alert-time">' + formatTime(data.last_bundle_at) + '</span>' +
+        '<span class="alert-msg">' + escapeHTML(data.last_archive_path || data.last_bundle_path || '--') + (data.redacted ? ' · redacted zip' : '') + (data.last_reason ? (' · ' + escapeHTML(data.last_reason)) : '') + '</span>' +
+        '<span class="alert-time">' + escapeHTML(formatTime(data.last_bundle_at)) + '</span>' +
         '</div>');
     }
     items.push(...history.slice(0, 8).map(item => {
-      const actor = item.actor ? ' · ' + item.actor : '';
-      const note = item.note ? ' · note: ' + item.note : '';
-      const target = item.target_id ? ' · ' + item.target_id : '';
+      const actor = item.actor ? ' · ' + escapeHTML(item.actor) : '';
+      const note = item.note ? ' · note: ' + escapeHTML(item.note) : '';
+      const target = item.target_id ? ' · ' + escapeHTML(item.target_id) : '';
       return '<div class="alert-item">' +
-        '<span class="alert-sev ' + (String(item.status || '').indexOf('fail') >= 0 ? 'sev-critical' : 'sev-low') + '">' + (item.action || 'action') + '</span>' +
-        '<span class="alert-msg">' + (item.message || item.status || 'done') + actor + target + note + '</span>' +
-        '<span class="alert-time">' + formatTime(item.performed_at) + '</span>' +
+        '<span class="alert-sev ' + (String(item.status || '').indexOf('fail') >= 0 ? 'sev-critical' : 'sev-low') + '">' + escapeHTML(item.action || 'action') + '</span>' +
+        '<span class="alert-msg">' + escapeHTML(item.message || item.status || 'done') + actor + target + note + '</span>' +
+        '<span class="alert-time">' + escapeHTML(formatTime(item.performed_at)) + '</span>' +
         '</div>';
     }));
     details.innerHTML = items.join('');
@@ -46,12 +46,12 @@ async function loadSupportBundles() {
         auditList.innerHTML = '<div class="loading">No persisted support bundle audit entries yet</div>';
       } else {
         auditList.innerHTML = auditEntries.map(item => {
-          const actor = item.details && item.details.actor ? (' · ' + item.details.actor) : '';
-          const path = item.details && (item.details.archive_path || item.details.bundle_path) ? (' · ' + (item.details.archive_path || item.details.bundle_path)) : '';
+          const actor = item.details && item.details.actor ? (' · ' + escapeHTML(item.details.actor)) : '';
+          const path = item.details && (item.details.archive_path || item.details.bundle_path) ? (' · ' + escapeHTML(item.details.archive_path || item.details.bundle_path)) : '';
           return '<div class="alert-item">' +
-            '<span class="alert-sev ' + ((item.severity || '') === 'WARNING' ? 'sev-high' : 'sev-low') + '">' + (item.category || 'audit') + '</span>' +
-            '<span class="alert-msg">' + (item.message || 'audit event') + actor + path + '</span>' +
-            '<span class="alert-time">' + formatTime(item.timestamp) + '</span>' +
+            '<span class="alert-sev ' + ((item.severity || '') === 'WARNING' ? 'sev-high' : 'sev-low') + '">' + escapeHTML(item.category || 'audit') + '</span>' +
+            '<span class="alert-msg">' + escapeHTML(item.message || 'audit event') + actor + path + '</span>' +
+            '<span class="alert-time">' + escapeHTML(formatTime(item.timestamp)) + '</span>' +
             '</div>';
         }).join('');
       }

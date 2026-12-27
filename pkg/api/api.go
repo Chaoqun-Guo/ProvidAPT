@@ -458,6 +458,7 @@ func (s *Server) buildHandlerChain() http.Handler {
 		h = rateLimitMiddleware(s.rateLimiter, s.trustedHeaderAuthEnabled)(h)
 	}
 	h = corsMiddleware(s.corsOrigins)(h)
+	h = securityHeadersMiddleware(h)
 	h = loggingMiddleware(h)
 	h = recoveryMiddleware(h)
 	return h

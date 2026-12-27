@@ -23,8 +23,9 @@ async function loadControlOverview() {
     } else {
       list.innerHTML = agents.map(a => {
         const status = (a.status || 'unknown').toLowerCase();
+        const safeStatusClass = status.replace(/[^a-z0-9_-]/g, '');
         const reportAge = a.last_report_age_seconds != null ? formatAgeSeconds(a.last_report_age_seconds) : '--';
-        const reason = a.status_reason ? (' · ' + a.status_reason) : '';
+        const reason = a.status_reason ? (' · ' + escapeHTML(a.status_reason)) : '';
         const agentIDRaw = a.agent_id || 'unknown';
         const agentID = escapeHTML(agentIDRaw);
         const agentArg = jsString(agentIDRaw);
@@ -32,30 +33,30 @@ async function loadControlOverview() {
         const cpuLabel = a.cpu_count ? (a.cpu_count + ' CPU') : '--';
         const hostLabel = a.hostname || agentIDRaw || '--';
         const enrollment = a.enrollment_status || 'pending';
-        const enrollmentNote = a.enrollment_note ? (' · ' + a.enrollment_note) : '';
+        const enrollmentNote = a.enrollment_note ? (' · ' + escapeHTML(a.enrollment_note)) : '';
         const certFingerprint = a.cert_fingerprint || '';
         const certLabel = certFingerprint ? (certFingerprint.length > 23 ? certFingerprint.slice(0, 23) + '...' : certFingerprint) : '--';
         const statusBadge = status && status !== 'healthy'
-          ? '<span class="status-badge ' + status + '"><span class="status-dot"></span><span>' + (a.status || 'UNKNOWN') + '</span></span>'
-          : '<span class="alert-time">Last report ' + reportAge + '</span>';
+          ? '<span class="status-badge ' + safeStatusClass + '"><span class="status-dot"></span><span>' + escapeHTML(a.status || 'UNKNOWN') + '</span></span>'
+          : '<span class="alert-time">Last report ' + escapeHTML(reportAge) + '</span>';
         return '<div class="agent-card">' +
           '<div class="agent-head">' +
             '<span class="agent-name">' + agentID + '</span>' +
             statusBadge +
           '</div>' +
           '<div class="agent-meta">' +
-            '<span>Group: ' + (a.group || '--') + '</span>' +
-            '<span>Version: ' + (a.version || '--') + '</span>' +
-            '<span>Mode: ' + (a.attachment_mode || '--') + '</span>' +
+            '<span>Group: ' + escapeHTML(a.group || '--') + '</span>' +
+            '<span>Version: ' + escapeHTML(a.version || '--') + '</span>' +
+            '<span>Mode: ' + escapeHTML(a.attachment_mode || '--') + '</span>' +
             '<span>Events: ' + ((a.events_ingested || 0).toLocaleString()) + '</span>' +
             '<span>Dropped: ' + ((a.events_dropped || 0).toLocaleString()) + '</span>' +
             '<span>Graph: ' + ((a.graph_nodes || 0).toLocaleString()) + ' nodes / ' + ((a.graph_edges || 0).toLocaleString()) + ' edges</span>' +
-            '<span>Memory: ' + formatBytes(a.memory_bytes || 0) + '</span>' +
-            '<span>Policy: v' + (a.applied_policy_version || '--') + '</span>' +
+            '<span>Memory: ' + escapeHTML(formatBytes(a.memory_bytes || 0)) + '</span>' +
+            '<span>Policy: v' + escapeHTML(a.applied_policy_version || '--') + '</span>' +
             '<span>Enrollment: ' + escapeHTML(enrollment) + enrollmentNote + '</span>' +
             '<span title="' + escapeHTML(certFingerprint || 'No mTLS client certificate observed') + '">Cert: ' + escapeHTML(certLabel) + '</span>' +
-            '<span>Last report: ' + formatTime(a.last_report_at) + '</span>' +
-            '<span>Report age: ' + reportAge + reason + '</span>' +
+            '<span>Last report: ' + escapeHTML(formatTime(a.last_report_at)) + '</span>' +
+            '<span>Report age: ' + escapeHTML(reportAge) + reason + '</span>' +
           '</div>' +
           '<div class="agent-env">' +
             '<span>Environment: ' + escapeHTML(osLabel) + '</span>' +
@@ -81,13 +82,13 @@ async function loadControlOverview() {
         historyList.innerHTML = '<div class="loading">No fleet actions recorded yet</div>';
       } else {
         historyList.innerHTML = history.slice(0, 8).map(item => {
-          const actor = item.actor ? ' · ' + item.actor : '';
-          const note = item.note ? ' · note: ' + item.note : '';
-          const target = item.target_id ? ' · ' + item.target_id : '';
+          const actor = item.actor ? ' · ' + escapeHTML(item.actor) : '';
+          const note = item.note ? ' · note: ' + escapeHTML(item.note) : '';
+          const target = item.target_id ? ' · ' + escapeHTML(item.target_id) : '';
           return '<div class="alert-item">' +
-            '<span class="alert-sev ' + (String(item.status || '').indexOf('fail') >= 0 ? 'sev-critical' : 'sev-low') + '">' + (item.action || 'action') + '</span>' +
-            '<span class="alert-msg">' + (item.message || item.status || 'done') + actor + target + note + '</span>' +
-            '<span class="alert-time">' + formatTime(item.performed_at) + '</span>' +
+            '<span class="alert-sev ' + (String(item.status || '').indexOf('fail') >= 0 ? 'sev-critical' : 'sev-low') + '">' + escapeHTML(item.action || 'action') + '</span>' +
+            '<span class="alert-msg">' + escapeHTML(item.message || item.status || 'done') + actor + target + note + '</span>' +
+            '<span class="alert-time">' + escapeHTML(formatTime(item.performed_at)) + '</span>' +
             '</div>';
         }).join('');
       }
