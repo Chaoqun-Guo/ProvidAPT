@@ -88,19 +88,19 @@ func NewWithAudit(cfg *config.Config, auditStore *audit.Store) (*Loader, error) 
 			return fmt.Errorf("load eBPF objects: %w", err)
 		}
 		if l.objs != nil {
-			l.objs.Close()
+			_ = l.objs.Close()
 		}
 		l.objs = &objs
 		l.Ctrl = control.New(objs.PidWhitelist, objs.TaintMap, objs.SampleCounters, objs.HotPaths)
 		return nil
 	}
 
-	attachKprobes := func(reason string) (*Loader, error) {
+	attachKprobes := func(reason string) error {
 		if reason != "" {
 			log.Printf("[loader] %s; trying kprobe fallback", reason)
 		}
 		if l.auditStore != nil {
-			l.auditStore.Log(audit.Entry{
+			_ = l.auditStore.Log(audit.Entry{
 				Category: audit.CatSystem,
 				Severity: "WARNING",
 				Message:  reason,
@@ -111,14 +111,14 @@ func NewWithAudit(cfg *config.Config, auditStore *audit.Store) (*Loader, error) 
 		kprobeLinks, kpErr := l.attachKprobeFallback()
 		if kpErr != nil {
 			l.Close()
-			return nil, fmt.Errorf("kprobe fallback failed: %w", kpErr)
+			return fmt.Errorf("kprobe fallback failed: %w", kpErr)
 		}
 		l.links = append(l.links, kprobeLinks...)
 		l.Mode = ModeKprobeFallback
 		log.Printf("[loader] attached %d kprobes (fallback mode)", len(kprobeLinks))
 
 		if l.auditStore != nil {
-			l.auditStore.Log(audit.Entry{
+			_ = l.auditStore.Log(audit.Entry{
 				Category: audit.CatSystem,
 				Severity: "INFO",
 				Message:  fmt.Sprintf("Running in kprobe fallback mode with %d probes", len(kprobeLinks)),
@@ -128,7 +128,7 @@ func NewWithAudit(cfg *config.Config, auditStore *audit.Store) (*Loader, error) 
 				},
 			})
 		}
-		return l, nil
+		return nil
 	}
 
 	switch attachmentMode {
@@ -136,7 +136,7 @@ func NewWithAudit(cfg *config.Config, auditStore *audit.Store) (*Loader, error) 
 		if err := reloadObjects("kprobe"); err != nil {
 			return nil, err
 		}
-		if _, err := attachKprobes("kernel attachment mode forced to kprobe"); err != nil {
+		if err := attachKprobes("kernel attachment mode forced to kprobe"); err != nil {
 			return nil, err
 		}
 	case "lsm":
@@ -159,10 +159,10 @@ func NewWithAudit(cfg *config.Config, auditStore *audit.Store) (*Loader, error) 
 			l.links = nil
 			l.Mode = ModeLSM
 			if kpErr := reloadObjects("kprobe"); kpErr != nil {
-				return nil, fmt.Errorf("LSM object load failed and kprobe object load failed: %w (LSM load error: %v)", kpErr, err)
+				return nil, fmt.Errorf("LSM object load failed and kprobe object load failed: %w (LSM load error: %w)", kpErr, err)
 			}
-			if _, kpErr := attachKprobes(fmt.Sprintf("LSM object load failed, falling back to kprobe: %v", err)); kpErr != nil {
-				return nil, fmt.Errorf("kprobe fallback also failed: %w (LSM load error: %v)", kpErr, err)
+			if kpErr := attachKprobes(fmt.Sprintf("LSM object load failed, falling back to kprobe: %v", err)); kpErr != nil {
+				return nil, fmt.Errorf("kprobe fallback also failed: %w (LSM load error: %w)", kpErr, err)
 			}
 		} else {
 			// Try LSM hooks first
@@ -172,10 +172,10 @@ func NewWithAudit(cfg *config.Config, auditStore *audit.Store) (*Loader, error) 
 				l.links = nil
 				l.Mode = ModeLSM
 				if err := reloadObjects("kprobe"); err != nil {
-					return nil, fmt.Errorf("LSM attach failed and kprobe object load failed: %w (LSM error: %v)", err, lsmErr)
+					return nil, fmt.Errorf("LSM attach failed and kprobe object load failed: %w (LSM error: %w)", err, lsmErr)
 				}
-				if _, err := attachKprobes(fmt.Sprintf("LSM attach failed, falling back to kprobe: %v", lsmErr)); err != nil {
-					return nil, fmt.Errorf("kprobe fallback also failed: %w (LSM error: %v)", err, lsmErr)
+				if err := attachKprobes(fmt.Sprintf("LSM attach failed, falling back to kprobe: %v", lsmErr)); err != nil {
+					return nil, fmt.Errorf("kprobe fallback also failed: %w (LSM error: %w)", err, lsmErr)
 				}
 			} else {
 				l.links = append(l.links, lsmLinks...)
@@ -309,20 +309,20 @@ func (l *Loader) UnpinMaps() {
 		return
 	}
 	for _, name := range []string{"pid_whitelist", "taint_map", "sample_counters", "hot_paths", "ring_buffer"} {
-		os.Remove(filepath.Join(l.pinDir, name))
+		_ = os.Remove(filepath.Join(l.pinDir, name))
 	}
 }
 
 // Close unloads all eBPF programs and releases resources.
 func (l *Loader) Close() {
 	for _, lnk := range l.links {
-		lnk.Close()
+		_ = lnk.Close()
 	}
 	if l.RB != nil {
-		l.RB.Close()
+		_ = l.RB.Close()
 	}
 	if l.objs != nil {
-		l.objs.Close()
+		_ = l.objs.Close()
 	}
 }
 

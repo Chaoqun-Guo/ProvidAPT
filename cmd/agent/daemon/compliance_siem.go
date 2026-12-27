@@ -6,6 +6,7 @@
 package main
 
 import (
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
@@ -303,7 +304,7 @@ func deliverSIEMLines(cfg *config.Config, lines []string) error {
 		if err != nil {
 			return err
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		for _, line := range lines {
 			if _, err := f.WriteString(line + "\n"); err != nil {
 				return err
@@ -313,7 +314,7 @@ func deliverSIEMLines(cfg *config.Config, lines []string) error {
 	case "http", "https":
 		client := &http.Client{Timeout: 10 * time.Second}
 		for _, line := range lines {
-			req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(line))
+			req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, endpoint, strings.NewReader(line))
 			if err != nil {
 				return err
 			}
@@ -330,11 +331,12 @@ func deliverSIEMLines(cfg *config.Config, lines []string) error {
 		}
 		return nil
 	case "tcp", "udp":
-		conn, err := net.DialTimeout(parsed.Scheme, parsed.Host, 10*time.Second)
+		dialer := net.Dialer{Timeout: 10 * time.Second}
+		conn, err := dialer.DialContext(context.Background(), parsed.Scheme, parsed.Host)
 		if err != nil {
 			return err
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		for _, line := range lines {
 			if _, err := conn.Write([]byte(line + "\n")); err != nil {
 				return err
@@ -366,7 +368,7 @@ func deliverSplunkHEC(endpoint, token, index, sourceType string, lines []string)
 		if err != nil {
 			return err
 		}
-		req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(string(body)))
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, endpoint, strings.NewReader(string(body)))
 		if err != nil {
 			return err
 		}
@@ -409,7 +411,7 @@ func deliverElasticBulk(endpoint, token, index string, lines []string) error {
 		}
 		builder.WriteByte('\n')
 	}
-	req, err := http.NewRequest(http.MethodPost, endpoint+"_bulk", strings.NewReader(builder.String()))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, endpoint+"_bulk", strings.NewReader(builder.String()))
 	if err != nil {
 		return err
 	}
@@ -422,7 +424,7 @@ func deliverElasticBulk(endpoint, token, index string, lines []string) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, resp.Body)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("elastic bulk returned %d", resp.StatusCode)
@@ -457,7 +459,7 @@ func exportAuditEvidence(dir string, entries []audit.Entry, format string) (stri
 		if err != nil {
 			return "", err
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		enc := json.NewEncoder(f)
 		for _, entry := range entries {
 			if err := enc.Encode(entry); err != nil {
@@ -471,7 +473,7 @@ func exportAuditEvidence(dir string, entries []audit.Entry, format string) (stri
 		if err != nil {
 			return "", err
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		writer := csv.NewWriter(f)
 		if err := writer.Write([]string{"id", "timestamp", "category", "severity", "source", "message", "details"}); err != nil {
 			return "", err
@@ -603,7 +605,7 @@ func writeSIEMTestEvent(cfg *config.Config, outboxPath, actor, note string) (api
 		status.LastError = err.Error()
 		return status, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	var line []byte
 	if strings.EqualFold(status.Format, "cef") {
 		line = []byte(fmt.Sprintf("CEF:0|ProvidAPT|ProvidAPT|%s|siem_test|SIEM test event|1|act=%s msg=%s\n", version.String(), sanitizeCEF(actor), sanitizeCEF(note)))

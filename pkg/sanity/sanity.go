@@ -9,6 +9,7 @@
 package sanity
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -123,7 +124,9 @@ func RunChecks(cfg *config.Config, skipList []string) *Report {
 // ── Individual check functions ─────────────────────────────
 
 func checkKernelVersion() CheckResult {
-	out, err := exec.Command("uname", "-r").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "uname", "-r").Output()
 	if err != nil {
 		return CheckResult{
 			Name:          "kernel_version",
@@ -228,7 +231,9 @@ func checkBPFLSM() CheckResult {
 }
 
 func checkBPFFS() CheckResult {
-	out, err := exec.Command("mount", "-t", "bpf").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "mount", "-t", "bpf").Output()
 	if err != nil || len(out) == 0 {
 		return CheckResult{
 			Name:    "bpffs_mounted",
@@ -335,7 +340,7 @@ func checkDataDir(cfg *config.Config) CheckResult {
 			FixSuggestion: fmt.Sprintf("Fix permissions: sudo chown -R providapt:providapt %s && sudo chmod 755 %s", dir, dir),
 		}
 	}
-	os.Remove(testFile)
+	_ = os.Remove(testFile)
 
 	return CheckResult{
 		Name:    "data_dir_writable",
@@ -384,7 +389,9 @@ func checkPIDFile() CheckResult {
 }
 
 func checkConflictingProgs() CheckResult {
-	out, err := exec.Command("bpftool", "prog", "list").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "bpftool", "prog", "list").Output()
 	if err != nil {
 		return CheckResult{
 			Name:          "no_conflicting_ebpf",
@@ -426,7 +433,9 @@ func checkConflictingProgs() CheckResult {
 }
 
 func checkProvidaptUser() CheckResult {
-	out, err := exec.Command("id", "-u", "providapt").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "id", "-u", "providapt").Output()
 	if err != nil {
 		return CheckResult{
 			Name:          "providapt_user",

@@ -68,7 +68,9 @@ func DropPrivileges() error {
 				return fmt.Errorf("parse gid %q: %w", g, err)
 			}
 		}
-		syscall.Setgroups(gids)
+		if err := syscall.Setgroups(gids); err != nil {
+			return fmt.Errorf("setgroups: %w", err)
+		}
 	}
 
 	// Drop credentials

@@ -79,7 +79,7 @@ type upgradeManifestDocument struct {
 	MinimumVersion string `json:"minimum_version"`
 }
 
-func newControlActionAuditStore(limit int) *controlActionAuditStore {
+func newControlActionAuditStore(limit int) *controlActionAuditStore { //nolint:unparam
 	if limit <= 0 {
 		limit = controlActionHistoryLimit
 	}

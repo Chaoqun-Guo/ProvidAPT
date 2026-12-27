@@ -172,7 +172,7 @@ func ensureBackupDiskFree(path string, minFreeBytes int64) error {
 	if err := syscall.Statfs(path, &stat); err != nil {
 		return fmt.Errorf("statfs %s: %w", path, err)
 	}
-	freeBytes := int64(stat.Bavail) * int64(stat.Bsize)
+	freeBytes := int64(stat.Bavail) * stat.Bsize
 	if freeBytes < minFreeBytes {
 		return fmt.Errorf("free disk %d below configured minimum %d", freeBytes, minFreeBytes)
 	}
@@ -303,7 +303,7 @@ func fetchAndApplyPolicyBundle(ctx context.Context, cfg agentPolicyClientConfig,
 	if err != nil {
 		return appliedPolicyBundleResult{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 		return appliedPolicyBundleResult{}, fmt.Errorf("download policy bundle: status=%d body=%s", resp.StatusCode, strings.TrimSpace(string(body)))

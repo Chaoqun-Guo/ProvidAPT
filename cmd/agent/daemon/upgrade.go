@@ -23,7 +23,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -87,17 +86,6 @@ func fetchUpgradeManifest(endpoint string) (upgradeManifestDocument, error) {
 	return manifest, nil
 }
 
-func machineFingerprint() string {
-	hostname, _ := os.Hostname()
-	parts := []string{
-		strings.ToLower(strings.TrimSpace(hostname)),
-		runtime.GOOS,
-		runtime.GOARCH,
-	}
-	sum := sha256.Sum256([]byte(strings.Join(parts, "|")))
-	return strings.ToUpper(hex.EncodeToString(sum[:]))
-}
-
 func loadEd25519PublicKey(path string) (ed25519.PublicKey, error) {
 	data, err := os.ReadFile(strings.TrimSpace(path))
 	if err != nil {
@@ -154,7 +142,6 @@ func verifyEd25519Signature(signaturePath, publicKeyPath, message string) (prese
 	if err != nil {
 		return false, false, err
 	}
-	present = true
 	if publicKeyPath == "" {
 		return true, false, fmt.Errorf("public key path not configured")
 	}
@@ -252,7 +239,6 @@ func verifyUpgradeSignature(signaturePath, signingKey, packageSHA256 string) (pr
 	if readErr != nil {
 		return false, false, readErr
 	}
-	present = true
 	if signingKey == "" {
 		return true, false, fmt.Errorf("upgrade signing key not configured")
 	}

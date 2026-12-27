@@ -50,7 +50,6 @@ import (
 )
 
 const pidFile = "/var/run/providaptd.pid"
-const ringBufSize = 1024
 const deliveryAuditHistoryLimit = 32
 const controlActionHistoryLimit = 24
 
@@ -197,8 +196,8 @@ func main() {
 		logx.System().Warn("audit store init", "error", err)
 	}
 	if auditStore != nil {
-		defer auditStore.Close()
-		auditStore.Log(audit.Entry{
+		defer func() { _ = auditStore.Close() }()
+		if err := auditStore.Log(audit.Entry{
 			Category: audit.CatSystem,
 			Severity: "INFO",
 			Message:  "Daemon starting",
@@ -207,20 +206,24 @@ func main() {
 				"version": version.String(),
 				"config":  *configPath,
 			},
-		})
+		}); err != nil {
+			logx.System().Warn("audit log startup failed", "error", err)
+		}
 		defer func() {
-			auditStore.Log(audit.Entry{
+			if err := auditStore.Log(audit.Entry{
 				Category: audit.CatSystem,
 				Severity: "INFO",
 				Message:  "Daemon shutting down",
 				Source:   "daemon",
-			})
+			}); err != nil {
+				logx.System().Warn("audit log shutdown failed", "error", err)
+			}
 		}()
 	}
 
 	// ── PID file ──────────────────────────────────────────
 	writePIDFile()
-	defer os.Remove(pidFile)
+	defer func() { _ = os.Remove(pidFile) }()
 
 	// ── Self-check ───────────────────────────────────────
 	var sanitySkipList []string
@@ -241,11 +244,12 @@ func main() {
 		if r.FixSuggestion != "" {
 			msg += " | fix: " + r.FixSuggestion
 		}
-		if r.Status == sanity.FAIL {
+		switch r.Status {
+		case sanity.FAIL:
 			logx.System().Error("sanity check failed", "check", r.Name, "detail", msg)
-		} else if r.Status == sanity.WARN {
+		case sanity.WARN:
 			logx.System().Warn("sanity check warning", "check", r.Name, "detail", msg)
-		} else {
+		default:
 			logx.System().Info("sanity check passed", "check", r.Name)
 		}
 	}
@@ -283,7 +287,10 @@ func main() {
 
 	// ── Least privilege: pin eBPF maps & drop root ──────
 	if secure.IsPrivileged() {
-		bpfLoader.PinMaps("/sys/fs/bpf/providapt")
+		if err := bpfLoader.PinMaps("/sys/fs/bpf/providapt"); err != nil {
+			logx.System().Error("pin eBPF maps failed", "error", err)
+			os.Exit(1)
+		}
 
 		// Apply runtime capture controls before dropping privileges.
 		if cfg.Capture.AutoExcludeNoisy {
@@ -359,7 +366,7 @@ func main() {
 		logx.System().Error("pipeline init failed", "error", err)
 		os.Exit(1)
 	}
-	defer pipe.Stop()
+	defer func() { _ = pipe.Stop() }()
 	pipe.Start()
 	logx.System().Info("event store configured", "path", pipeCfg.StorePath, "merge_window", pipeCfg.MergeWindow.String())
 
@@ -1446,12 +1453,13 @@ func main() {
 			var reportPath string
 			var artifacts map[string]string
 			var err error
-			if reportFormat == "bundle" {
+			switch reportFormat {
+			case "bundle":
 				artifacts, err = writeComplianceReportBundle(complianceReportDir(), status)
 				reportPath = firstNonEmpty(artifacts["html"], artifacts["json"])
-			} else if reportFormat == "html" {
+			case "html":
 				reportPath, err = writeComplianceHTMLReport(complianceReportDir(), status)
-			} else {
+			default:
 				reportPath, err = writeComplianceReport(complianceReportDir(), status)
 			}
 			if err != nil {
@@ -1640,15 +1648,16 @@ func main() {
 		summary := inspectUpgradePackage(packagePath, expectedSHA256, signaturePath, strings.TrimSpace(cfg.Upgrade.SigningKey), strings.TrimSpace(cfg.Upgrade.PublicKeyPath), rollbackPlan)
 		summary.AppliedAt = cached.AppliedAt
 		summary.RolledBackAt = cached.RolledBackAt
-		if action == "record" {
+		switch action {
+		case "record":
 			message = "upgrade plan note recorded"
-		} else if action == "discover" {
+		case "discover":
 			message = firstNonEmpty(message, "upgrade manifest discovered")
 			status = "discovered"
-		} else if action == "download" {
+		case "download":
 			message = "upgrade artifact downloaded"
 			status = "downloaded"
-		} else if action == "preflight" {
+		case "preflight":
 			summary.LastVerifiedAt = performedAt
 			if summary.PreflightReady {
 				message = "upgrade preflight passed"
@@ -1663,7 +1672,7 @@ func main() {
 					message = "upgrade preflight failed"
 				}
 			}
-		} else if action == "apply" {
+		case "apply":
 			summary.LastVerifiedAt = performedAt
 			if !summary.PreflightReady {
 				status = "failed"
@@ -1688,7 +1697,7 @@ func main() {
 				summary.AppliedAt = performedAt
 				message = firstNonEmpty(strings.TrimSpace(output), "upgrade applied")
 			}
-		} else if action == "rollback" {
+		case "rollback":
 			if strings.TrimSpace(cfg.Upgrade.RollbackCommand) == "" {
 				status = "failed"
 				message = "upgrade.rollback_command not configured"
@@ -1703,7 +1712,7 @@ func main() {
 				summary.RolledBackAt = performedAt
 				message = firstNonEmpty(strings.TrimSpace(output), "upgrade rolled back")
 			}
-		} else {
+		default:
 			summary.LastVerifiedAt = performedAt
 			requireSignature := strings.TrimSpace(cfg.Upgrade.PublicKeyPath) != "" || strings.TrimSpace(cfg.Upgrade.SigningKey) != ""
 			if !summary.PackagePresent || !summary.PackageVerified || (requireSignature && !summary.SignatureVerified) || (summary.SignaturePresent && !summary.SignatureVerified) || summary.LastError != "" {
@@ -2232,7 +2241,7 @@ func main() {
 		logx.System().Error("alert file open failed", "error", err)
 	}
 	if alertEnc != nil {
-		defer alertEnc.Close()
+		defer func() { _ = alertEnc.Close() }()
 	}
 
 	// ── Signals: shutdown (SIGINT/SIGTERM) + reload (SIGHUP) ──
@@ -2307,8 +2316,8 @@ loop:
 			}
 
 		case al := <-apt.AlertCh:
-			logx.System().Warn("alert triggered", "alert", fmt.Sprintf("%s", al))
-			logx.Audit().Warn("security_alert", "alert", fmt.Sprintf("%s", al))
+			logx.System().Warn("alert triggered", "alert", al.String())
+			logx.Audit().Warn("security_alert", "alert", al.String())
 			if alertEnc != nil {
 				if err := alertEnc.Encode(al); err != nil {
 					logx.System().Error("alert write failed", "error", err)
@@ -2437,12 +2446,15 @@ loop:
 	if outDir == "" {
 		outDir = "."
 	}
-	os.MkdirAll(outDir, 0755)
+	if err := os.MkdirAll(outDir, 0755); err != nil {
+		logx.System().Error("create output dir failed", "dir", outDir, "error", err)
+		return
+	}
 
 	jsonPath := filepath.Join(outDir, "provenance.json")
 	f, err := os.Create(jsonPath)
 	if err == nil {
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		if err := graph.SerializeJSON(f); err != nil {
 			logx.System().Error("JSON serialize error", "error", err)
 		} else {
@@ -2453,7 +2465,7 @@ loop:
 	graphmlPath := filepath.Join(outDir, "provenance.graphml")
 	f2, err := os.Create(graphmlPath)
 	if err == nil {
-		defer f2.Close()
+		defer func() { _ = f2.Close() }()
 		if err := graph.SerializeGraphML(f2); err != nil {
 			logx.System().Error("GraphML error", "error", err)
 		} else {
@@ -2566,6 +2578,6 @@ func sdNotifyWatchdog() {
 	if err != nil {
 		return
 	}
-	defer conn.Close()
-	conn.Write([]byte("WATCHDOG=1"))
+	defer func() { _ = conn.Close() }()
+	_, _ = conn.Write([]byte("WATCHDOG=1"))
 }
