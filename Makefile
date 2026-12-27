@@ -51,22 +51,22 @@ build-ebpf:
 		fi; \
 	fi
 	$(CLANG) $(BPF_CFLAGS) -Icmd/bpf/headers -Icmd/bpf/probes -O2 -g -target bpf \
-		-D__TARGET_ARCH_x86 -Wall -Werror -mlittle-endian \
+		-D__TARGET_ARCH_x86 -Wall -Werror -Wno-missing-declarations -mlittle-endian \
 		-c $(BPF_SRC)/lsm/lsm_hooks.bpf.c -o $(EBPF_OUT)/lsm_hooks.bpf.o
 	$(CLANG) $(BPF_CFLAGS) -Icmd/bpf/headers -Icmd/bpf/probes -O2 -g -target bpf \
-		-D__TARGET_ARCH_x86 -Wall -Werror -mlittle-endian \
+		-D__TARGET_ARCH_x86 -Wall -Werror -Wno-missing-declarations -mlittle-endian \
 		-c $(BPF_SRC)/lsm/defense.bpf.c -o $(EBPF_OUT)/defense.bpf.o
 	$(CLANG) $(BPF_CFLAGS) -Icmd/bpf/headers -Icmd/bpf/probes -O2 -g -target bpf \
-		-D__TARGET_ARCH_x86 -Wall -Werror -mlittle-endian \
+		-D__TARGET_ARCH_x86 -Wall -Werror -Wno-missing-declarations -mlittle-endian \
 		-c $(BPF_SRC)/task/memory.bpf.c -o $(EBPF_OUT)/memory.bpf.o
 	$(CLANG) $(BPF_CFLAGS) -Icmd/bpf/headers -Icmd/bpf/probes -O2 -g -target bpf \
-		-D__TARGET_ARCH_x86 -Wall -Werror -mlittle-endian \
+		-D__TARGET_ARCH_x86 -Wall -Werror -Wno-missing-declarations -mlittle-endian \
 		-c $(BPF_SRC)/net/network.bpf.c -o $(EBPF_OUT)/network.bpf.o
 	$(CLANG) $(BPF_CFLAGS) -Icmd/bpf/headers -Icmd/bpf/probes -O2 -g -target bpf \
-		-D__TARGET_ARCH_x86 -Wall -Werror -mlittle-endian \
+		-D__TARGET_ARCH_x86 -Wall -Werror -Wno-missing-declarations -mlittle-endian \
 		-c $(BPF_SRC)/lsm/deception.bpf.c -o $(EBPF_OUT)/deception.bpf.o
 	$(CLANG) $(BPF_CFLAGS) -Icmd/bpf/headers -Icmd/bpf/probes -O2 -g -target bpf \
-		-D__TARGET_ARCH_x86 -Wall -Werror -mlittle-endian \
+		-D__TARGET_ARCH_x86 -Wall -Werror -Wno-missing-declarations -mlittle-endian \
 		-c $(BPF_SRC)/kprobe/fallback.bpf.c -o $(EBPF_OUT)/kprobe_fallback.bpf.o
 	$(LLVM_STRIP) -g $(EBPF_OUT)/*.bpf.o 2>/dev/null || true
 	@echo "Built eBPF objects into $(EBPF_OUT)"

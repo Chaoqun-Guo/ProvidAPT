@@ -3,7 +3,7 @@ CLANG ?= clang
 LLVM_STRIP ?= llvm-strip
 BPF_CFLAGS := -O2 -g -target bpf -D__TARGET_ARCH_x86
 BPF_CFLAGS += -Iheaders
-BPF_CFLAGS += -Wall -Werror
+BPF_CFLAGS += -Wall -Werror -Wno-missing-declarations
 BPF_CFLAGS += -mlittle-endian
 
 # Individual source files (each compiles to its own .bpf.o)

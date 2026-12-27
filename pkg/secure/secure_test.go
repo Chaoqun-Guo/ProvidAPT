@@ -127,7 +127,7 @@ type memAnchorStore struct {
 
 func newMemAnchor() *memAnchorStore                    { return &memAnchorStore{data: make(map[string][]byte)} }
 func (m *memAnchorStore) Put(k string, v []byte) error { m.data[k] = v; return nil }
-func (m *memAnchorStore) Get(k string) ([]byte, error) { v, _ := m.data[k]; return v, nil }
+func (m *memAnchorStore) Get(k string) ([]byte, error) { return m.data[k], nil }
 
 func TestMerkleAnchoring(t *testing.T) {
 	mt := NewMerkleTree()

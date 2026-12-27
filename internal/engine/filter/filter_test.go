@@ -52,7 +52,7 @@ type memStore struct {
 }
 
 func newMemStore() *memStore                           { return &memStore{data: make(map[string][]byte)} }
-func (m *memStore) Get(key string) ([]byte, error)     { v, _ := m.data[key]; return v, nil }
+func (m *memStore) Get(key string) ([]byte, error)     { return m.data[key], nil }
 func (m *memStore) Put(key string, value []byte) error { m.data[key] = value; return nil }
 
 func TestBaselineRecordAndKnown(t *testing.T) {
