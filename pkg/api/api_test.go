@@ -490,6 +490,22 @@ func TestTrustedHeaderAuthFailsClosedWhenMissingIdentity(t *testing.T) {
 	}
 }
 
+func TestPprofRestrictedToLoopbackWithoutTrustedAuth(t *testing.T) {
+	ts := testServer(t)
+
+	remoteReq := httptest.NewRequest(http.MethodGet, "/debug/pprof/", nil)
+	remoteReq.RemoteAddr = "203.0.113.10:54321"
+	if w := apiServe(ts, remoteReq); w.Code != http.StatusForbidden {
+		t.Fatalf("remote pprof status = %d, want %d", w.Code, http.StatusForbidden)
+	}
+
+	localReq := httptest.NewRequest(http.MethodGet, "/debug/pprof/", nil)
+	localReq.RemoteAddr = "127.0.0.1:54321"
+	if w := apiServe(ts, localReq); w.Code != http.StatusOK {
+		t.Fatalf("loopback pprof status = %d, want %d", w.Code, http.StatusOK)
+	}
+}
+
 func TestRateLimiterEvictsIdleBuckets(t *testing.T) {
 	rl := newRateLimiter(10, 10)
 	rl.buckets["stale-ip"] = &tokenBucket{

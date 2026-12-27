@@ -447,6 +447,29 @@ func recoveryMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+func pprofGuardMiddleware(isTrustedAuthEnabled func() bool) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !isTrustedAuthEnabled() {
+				host := r.RemoteAddr
+				if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+					host = h
+				}
+				ip := net.ParseIP(strings.TrimSpace(host))
+				if ip == nil || !ip.IsLoopback() {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusForbidden)
+					_ = json.NewEncoder(w).Encode(map[string]string{
+						"error": "forbidden: pprof is restricted to loopback when trusted-header auth is disabled",
+					})
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 func securityHeadersMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()

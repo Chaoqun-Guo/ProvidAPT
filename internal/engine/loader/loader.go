@@ -277,7 +277,8 @@ func (l *Loader) attachLSMHooks() ([]link.Link, error) {
 	return links, nil
 }
 
-// attachTracepoints attaches tracepoint programs.
+// attachTracepoints is currently a no-op: tracepoints.bpf.c is not yet
+// compiled into lsm_hooks.bpf.o / kprobe_fallback.bpf.o or wired into bpfObjects.
 func (l *Loader) attachTracepoints() ([]link.Link, error) {
 	return nil, nil
 }

@@ -56,15 +56,15 @@ func cmdReport(outDir, outputPath string) {
 		pattern := a.Pattern
 		mapped, ok := mitreMapping[pattern]
 		if !ok {
-			// Fallback: use pattern as technique name
+			// Unmapped pattern: keep distinct per pattern rather than colliding under a fake ID.
 			mapped = struct {
 				Tactic    string
 				Technique string
 				TID       string
 			}{
-				Tactic:    "TA0XXX",
+				Tactic:    "Unmapped",
 				Technique: pattern,
-				TID:       "T0000",
+				TID:       "UNMAPPED:" + pattern,
 			}
 		}
 
