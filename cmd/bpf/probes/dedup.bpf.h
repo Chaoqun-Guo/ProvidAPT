@@ -52,7 +52,6 @@ struct {
 static __always_inline u32 fnv1a_32(const char *str, u32 max_len) {
 	u32 h = HASH_SEED;
 	u32 limit = max_len < 64 ? max_len : 64;
-#pragma unroll
 	for (u32 i = 0; i < 64; i++) {
 		if (i >= limit)
 			break;
