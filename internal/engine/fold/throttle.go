@@ -57,6 +57,8 @@ type ThrottleController struct {
 	filter        *RedundancyFilter
 	mu            sync.Mutex
 	currentWindow time.Duration
+	startOnce     sync.Once
+	stopOnce      sync.Once
 	stopCh        chan struct{}
 	wg            sync.WaitGroup
 }
@@ -77,10 +79,12 @@ func NewThrottleController(cfg *ThrottleConfig, agg *IOAggregator, filter *Redun
 
 // Start begins the CPU monitoring loop.
 func (tc *ThrottleController) Start() {
-	tc.wg.Add(1)
-	go tc.loop()
-	log.Printf("[throttle] started (low=%.0f%%, high=%.0f%%, window=[%v, %v])",
-		tc.cfg.CPULow, tc.cfg.CPUHigh, tc.cfg.MinWindow, tc.cfg.MaxWindow)
+	tc.startOnce.Do(func() {
+		tc.wg.Add(1)
+		go tc.loop()
+		log.Printf("[throttle] started (low=%.0f%%, high=%.0f%%, window=[%v, %v])",
+			tc.cfg.CPULow, tc.cfg.CPUHigh, tc.cfg.MinWindow, tc.cfg.MaxWindow)
+	})
 }
 
 func (tc *ThrottleController) loop() {
@@ -99,8 +103,11 @@ func (tc *ThrottleController) loop() {
 }
 
 // Stop shuts down the monitor.
+// Safe to call multiple times — subsequent calls are no-ops.
 func (tc *ThrottleController) Stop() {
-	close(tc.stopCh)
+	tc.stopOnce.Do(func() {
+		close(tc.stopCh)
+	})
 	tc.wg.Wait()
 }
 

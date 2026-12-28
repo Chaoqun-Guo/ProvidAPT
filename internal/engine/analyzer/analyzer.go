@@ -103,8 +103,10 @@ type Analyzer struct {
 
 	mlScorer *OnlineMLScorer
 
-	stopCh chan struct{}
-	wg     sync.WaitGroup
+	startOnce sync.Once
+	stopOnce  sync.Once
+	stopCh    chan struct{}
+	wg        sync.WaitGroup
 }
 
 // New creates an analyzer attached to a provenance graph.
@@ -134,17 +136,22 @@ func New(graph *provenance.Graph, cfg *Config) *Analyzer {
 
 // Start begins periodic scanning in a background goroutine.
 func (a *Analyzer) Start() {
-	a.wg.Add(1)
-	go a.loop()
-	log.Printf("[analyzer] started (interval=%s, deep_taint_threshold=%d)",
-		a.cfg.ScanInterval, a.cfg.DeepTaintThreshold)
+	a.startOnce.Do(func() {
+		a.wg.Add(1)
+		go a.loop()
+		log.Printf("[analyzer] started (interval=%s, deep_taint_threshold=%d)",
+			a.cfg.ScanInterval, a.cfg.DeepTaintThreshold)
+	})
 }
 
 // Stop signals the background goroutine to exit and waits for it.
+// Safe to call multiple times — subsequent calls are no-ops.
 func (a *Analyzer) Stop() {
-	close(a.stopCh)
-	a.wg.Wait()
-	close(a.AlertCh)
+	a.stopOnce.Do(func() {
+		close(a.stopCh)
+		a.wg.Wait()
+		close(a.AlertCh)
+	})
 }
 
 // ReloadConfig atomically swaps the analyzer configuration.

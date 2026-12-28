@@ -398,12 +398,15 @@ func cmdReload(cfgPath string) {
 	}
 
 	url := apiAddr + "/api/v1/admin/reload"
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
 	if err != nil {
 		clioutput.Fatalf("Reload request create failed: %v", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Do(req)
 	if err != nil {
 		clioutput.Fatalf("Reload request failed: %v", err)
 	}

@@ -77,9 +77,13 @@ func CreateArchive(bundlePath string, opts ArchiveOptions) (string, error) {
 			return err
 		}
 
-		data, err := io.ReadAll(src)
+		const maxRedactableFileBytes = 32 << 20 // 32 MiB
+		data, err := io.ReadAll(io.LimitReader(src, maxRedactableFileBytes+1))
 		if err != nil {
 			return err
+		}
+		if len(data) > maxRedactableFileBytes {
+			return fmt.Errorf("redactable file %s exceeds %d bytes limit", rel, maxRedactableFileBytes)
 		}
 		_, err = io.Copy(w, bytes.NewReader(redactContent(string(data))))
 		return err

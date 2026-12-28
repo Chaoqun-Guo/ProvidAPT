@@ -299,7 +299,9 @@ func fetchAndApplyPolicyBundle(ctx context.Context, cfg agentPolicyClientConfig,
 	if err != nil {
 		return appliedPolicyBundleResult{}, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	const maxPolicyBundleBytes = 8 * 1024 * 1024
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
 	if err != nil {
 		return appliedPolicyBundleResult{}, err
 	}
@@ -308,9 +310,12 @@ func fetchAndApplyPolicyBundle(ctx context.Context, cfg agentPolicyClientConfig,
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 		return appliedPolicyBundleResult{}, fmt.Errorf("download policy bundle: status=%d body=%s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 8*1024*1024))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxPolicyBundleBytes+1))
 	if err != nil {
 		return appliedPolicyBundleResult{}, err
+	}
+	if len(data) > maxPolicyBundleBytes {
+		return appliedPolicyBundleResult{}, fmt.Errorf("policy bundle exceeds maximum size of %d bytes", maxPolicyBundleBytes)
 	}
 	sum := sha256.Sum256(data)
 	actualSHA := hex.EncodeToString(sum[:])
