@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -91,7 +92,7 @@ func (c *Client) do(req *http.Request, dst interface{}) error {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("API error (status %d): %s", resp.StatusCode, string(body))
 	}
 
@@ -147,7 +148,7 @@ type HealthResponse struct {
 func (c *Client) ExportGraph(pid string) (*GraphResponse, error) {
 	path := "/api/v1/graph/export"
 	if pid != "" {
-		path += "?pid=" + pid
+		path += "?pid=" + url.QueryEscape(pid)
 	}
 	var resp GraphResponse
 	err := c.get(path, &resp)
@@ -184,7 +185,7 @@ type ElementData struct {
 
 // TraceNode traces backward or forward from a node.
 func (c *Client) TraceNode(nodeID, direction string, depth int) (*GraphResponse, error) {
-	path := fmt.Sprintf("/api/v1/graph/node/%s/%s?depth=%d", nodeID, direction, depth)
+	path := fmt.Sprintf("/api/v1/graph/node/%s/%s?depth=%d", url.PathEscape(nodeID), url.PathEscape(direction), depth)
 	var resp GraphResponse
 	err := c.get(path, &resp)
 	return &resp, err

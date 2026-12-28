@@ -110,7 +110,7 @@ func (er *EdgeReducer) Ingest(evt *pb.Event) (*CachedEdge, bool, error) {
 
 	// Never merge critical events
 	if neverMergeTypes[evt.Type] {
-		log.Printf("[reducer] critical event type=%d -?no merge", evt.Type)
+		log.Printf("[reducer] critical event type=%d — no merge", evt.Type)
 		// For critical events, still pass through but force flush
 		edge := &CachedEdge{
 			Source:   fmt.Sprintf("p:%d", evt.Pid),
@@ -144,10 +144,14 @@ func (er *EdgeReducer) Ingest(evt *pb.Event) (*CachedEdge, bool, error) {
 			er.stats.MergedEdges++
 			return existing, true, nil
 		}
-		// Outside window: flush old, create new
+		// Outside window: flush old, remove stale LRU element, create new
 		if err := er.flushLocked(existing); err != nil {
 			return nil, false, err
 		}
+		if existing.element != nil {
+			er.lru.Remove(existing.element)
+		}
+		delete(er.cache, key)
 	}
 
 	// Create new cache entry

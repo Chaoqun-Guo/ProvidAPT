@@ -32,12 +32,15 @@ type ScannerConfig struct {
 
 // Scanner processes events in real-time and matches them against rules.
 type Scanner struct {
-	cfg    ScannerConfig
-	rules  []*Rule
-	alerts []*Alert
-	mu     sync.Mutex
-	stopCh chan struct{}
-	stats  ScannerStats
+	cfg       ScannerConfig
+	rules     []*Rule
+	alerts    []*Alert
+	mu        sync.Mutex
+	startOnce sync.Once
+	stopOnce  sync.Once
+	wg        sync.WaitGroup
+	stopCh    chan struct{}
+	stats     ScannerStats
 }
 
 // ScannerStats tracks scanner performance.
@@ -71,16 +74,23 @@ func NewScanner(rules []*Rule, cfg ScannerConfig) *Scanner {
 
 // Start begins processing events in a background goroutine.
 func (s *Scanner) Start() {
-	go s.loop()
-	log.Printf("[detect] scanner started: %d rules", len(s.rules))
-	for _, r := range s.rules {
-		log.Printf("  rule: %s [%s] -?%s", r.ID, r.Level, r.Title)
-	}
+	s.startOnce.Do(func() {
+		s.wg.Add(1)
+		go s.loop()
+		log.Printf("[detect] scanner started: %d rules", len(s.rules))
+		for _, r := range s.rules {
+			log.Printf("  rule: %s [%s] — %s", r.ID, r.Level, r.Title)
+		}
+	})
 }
 
-// Stop signals the scanner to stop.
+// Stop signals the scanner to stop and waits for final alert flush.
+// Safe to call multiple times — subsequent calls are no-ops.
 func (s *Scanner) Stop() {
-	close(s.stopCh)
+	s.stopOnce.Do(func() {
+		close(s.stopCh)
+	})
+	s.wg.Wait()
 }
 
 // Input returns the event input channel.
@@ -95,6 +105,7 @@ func (s *Scanner) Alerts() <-chan *Alert {
 
 // loop is the main processing goroutine.
 func (s *Scanner) loop() {
+	defer s.wg.Done()
 	ticker := time.NewTicker(s.cfg.FlushInterval)
 	defer ticker.Stop()
 

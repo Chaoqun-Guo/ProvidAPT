@@ -130,7 +130,7 @@ func (r *Reducer) Reduce(graph *provenance.Graph) *ReductionMetrics {
 		}
 
 		if !r.cfg.DryRun {
-			r.performMerge(inEdges, outEdges, edges, metrics)
+			r.performMerge(inEdges, outEdges, metrics)
 		} else {
 			metrics.NodesMerged++
 			metrics.EdgesRemoved += len(inEdges) + len(outEdges)
@@ -198,13 +198,10 @@ func (r *Reducer) isMergeable(nodeID string, edges []*provenance.Edge) bool {
 	return hasIn && hasOut
 }
 
-// performMerge replaces A- - with A- .
-func (r *Reducer) performMerge(inEdges, outEdges []*provenance.Edge,
-	allEdges []*provenance.Edge, metrics *ReductionMetrics) {
-
+// performMerge replaces A -> N -> B with A -> B in the reducer snapshot.
+func (r *Reducer) performMerge(inEdges, outEdges []*provenance.Edge, metrics *ReductionMetrics) {
 	for _, in := range inEdges {
 		for _, out := range outEdges {
-
 			newEdge := &provenance.Edge{
 				Source:    in.Source,
 				Target:    out.Target,
@@ -212,7 +209,7 @@ func (r *Reducer) performMerge(inEdges, outEdges []*provenance.Edge,
 				Timestamp: out.Timestamp,
 				Count:     in.Count + out.Count,
 			}
-			allEdges = append(allEdges, newEdge)
+			r.edges = append(r.edges, newEdge)
 			metrics.EdgesCreated++
 		}
 		metrics.EdgesRemoved++
@@ -226,7 +223,7 @@ func (r *Reducer) performMerge(inEdges, outEdges []*provenance.Edge,
 
 // Summary returns a human-readable reduction summary.
 func (rm *ReductionMetrics) Summary() string {
-	return fmt.Sprintf("Reduction: %d/%d nodes merged, %d edges -?%d edges (saved %.1f KB)",
+	return fmt.Sprintf("Reduction: %d/%d nodes merged, %d edges → %d edges (saved %.1f KB)",
 		rm.NodesMerged, rm.NodesExamined, rm.EdgesRemoved, rm.EdgesCreated,
 		float64(rm.StorageSaved)/1024)
 }

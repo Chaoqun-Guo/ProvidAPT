@@ -74,6 +74,8 @@ type StreamPipeline struct {
 	sent         int64
 	dropped      int64
 	reconnects   int
+	startOnce    sync.Once
+	stopOnce     sync.Once
 	stopCh       chan struct{}
 	wg           sync.WaitGroup
 	transportMgr *transport.TransportManager // optional optimisation layer
@@ -97,10 +99,12 @@ func NewStreamPipeline(cfg *StreamConfig, transportMgr *transport.TransportManag
 
 // Start begins the streaming pipeline.
 func (sp *StreamPipeline) Start() {
-	sp.wg.Add(1)
-	go sp.loop()
-	log.Printf("[stream] started → %s (buffer=%d, flush=%v, transport=%v)",
-		sp.cfg.ServerAddr, sp.cfg.BufferSize, sp.cfg.FlushInterval, sp.transportMgr != nil)
+	sp.startOnce.Do(func() {
+		sp.wg.Add(1)
+		go sp.loop()
+		log.Printf("[stream] started → %s (buffer=%d, flush=%v, transport=%v)",
+			sp.cfg.ServerAddr, sp.cfg.BufferSize, sp.cfg.FlushInterval, sp.transportMgr != nil)
+	})
 }
 
 func (sp *StreamPipeline) loop() {
@@ -120,8 +124,11 @@ func (sp *StreamPipeline) loop() {
 }
 
 // Stop shuts down the pipeline.
+// Safe to call multiple times — subsequent calls are no-ops.
 func (sp *StreamPipeline) Stop() {
-	close(sp.stopCh)
+	sp.stopOnce.Do(func() {
+		close(sp.stopCh)
+	})
 	sp.wg.Wait()
 }
 

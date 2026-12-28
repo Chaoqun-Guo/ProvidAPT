@@ -76,35 +76,39 @@ func (p *SigmaPlugin) Shutdown() error {
 // Analyse scans the graph against all registered Sigma rules.
 func (p *SigmaPlugin) Analyse(snap *provenance.Graph) []*plugin.Finding {
 	var findings []*plugin.Finding
+	nodes := snap.Nodes()
+	edges := snap.Edges()
 
 	for _, rule := range p.rules {
-		findings = append(findings, p.evaluate(rule, snap)...)
+		findings = append(findings, p.evaluate(rule, nodes, edges)...)
 	}
 
 	return findings
 }
 
-func (p *SigmaPlugin) evaluate(rule SigmaRule, snap *provenance.Graph) []*plugin.Finding {
+func (p *SigmaPlugin) evaluate(rule SigmaRule, nodes []*provenance.Node, edges []*provenance.Edge) []*plugin.Finding {
 	var findings []*plugin.Finding
+	var relLower string
+	var nodeRels map[string]bool
+	if rule.Detection.EdgeRelation != "" {
+		relLower = strings.ToLower(rule.Detection.EdgeRelation)
+		nodeRels = make(map[string]bool)
+		for _, e := range edges {
+			if strings.Contains(strings.ToLower(e.Relation), relLower) {
+				nodeRels[e.Source] = true
+				nodeRels[e.Target] = true
+			}
+		}
+	}
 
-	for _, n := range snap.Nodes() {
+	for _, n := range nodes {
 		if !matchesNode(n, rule.Detection) {
 			continue
 		}
 
 		// Check edge relation if specified
-		if rule.Detection.EdgeRelation != "" {
-			hasEdge := false
-			for _, e := range snap.Edges() {
-				if (e.Source == n.ID || e.Target == n.ID) &&
-					strings.Contains(strings.ToLower(e.Relation), strings.ToLower(rule.Detection.EdgeRelation)) {
-					hasEdge = true
-					break
-				}
-			}
-			if !hasEdge {
-				continue
-			}
+		if nodeRels != nil && !nodeRels[n.ID] {
+			continue
 		}
 
 		findings = append(findings, &plugin.Finding{

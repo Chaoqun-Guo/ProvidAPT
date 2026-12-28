@@ -135,7 +135,8 @@ func (c *Cache) Add(ioc IOC) {
 	case IOCIP:
 		c.byIP[ioc.Value] = append(c.byIP[ioc.Value], ioc)
 	case IOCDomain:
-		c.byDomain[ioc.Value] = append(c.byDomain[ioc.Value], ioc)
+		key := strings.ToLower(ioc.Value)
+		c.byDomain[key] = append(c.byDomain[key], ioc)
 	}
 }
 

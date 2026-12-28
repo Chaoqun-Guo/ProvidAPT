@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -19,12 +20,15 @@ import (
 // by wiring together the overlay manager, freezer, and provenance
 // graph updates.
 type DeceptionIntegrator struct {
-	cfg     *Config
-	manager *OverlayManager
-	freezer *Freezer
-	graph   GraphUpdater
-	events  chan HoneypotTrigger
-	stopCh  chan struct{}
+	cfg       *Config
+	manager   *OverlayManager
+	freezer   *Freezer
+	graph     GraphUpdater
+	events    chan HoneypotTrigger
+	startOnce sync.Once
+	stopOnce  sync.Once
+	wg        sync.WaitGroup
+	stopCh    chan struct{}
 }
 
 // GraphUpdater is called to update provenance node attributes.
@@ -67,7 +71,10 @@ func (di *DeceptionIntegrator) Start() error {
 	}
 
 	// Start goroutine to process honeytoken triggers.
-	go di.eventLoop()
+	di.startOnce.Do(func() {
+		di.wg.Add(1)
+		go di.eventLoop()
+	})
 
 	log.Printf("[deception] active with %d honeytoken files across %d mounts",
 		len(di.cfg.Honeytokens), len(di.manager.Mounts()))
@@ -75,16 +82,20 @@ func (di *DeceptionIntegrator) Start() error {
 }
 
 // Stop shuts down the deception system.
+// Safe to call multiple times — subsequent calls are no-ops.
 func (di *DeceptionIntegrator) Stop() error {
 	log.Println("[deception] stopping deception integrator")
-	close(di.stopCh)
-
-	// Unmount overlays.
-	if err := di.manager.Stop(); err != nil {
-		log.Printf("[deception] overlay stop: %v", err)
-	}
-
-	return nil
+	var err error
+	di.stopOnce.Do(func() {
+		close(di.stopCh)
+		di.wg.Wait()
+		// Unmount overlays.
+		if stopErr := di.manager.Stop(); stopErr != nil {
+			log.Printf("[deception] overlay stop: %v", stopErr)
+			err = stopErr
+		}
+	})
+	return err
 }
 
 // Manager returns the overlay manager.
@@ -100,6 +111,7 @@ func (di *DeceptionIntegrator) Freezer() *Freezer {
 // ── Event loop ───────────────────────────────────────────────────
 
 func (di *DeceptionIntegrator) eventLoop() {
+	defer di.wg.Done()
 	for {
 		select {
 		case trigger := <-di.manager.TriggerCh():
