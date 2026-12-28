@@ -46,7 +46,7 @@ esac
 if ! command -v go >/dev/null 2>&1; then
   cat >&2 <<'EOF'
 Go is not installed by this script because required versions can differ by host.
-Install Go 1.25+ from your approved package mirror or from the official Go distribution.
+Install Go 1.26+ from your approved package mirror or from the official Go distribution.
 EOF
 fi
 

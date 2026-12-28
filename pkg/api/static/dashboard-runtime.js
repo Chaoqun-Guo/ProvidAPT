@@ -193,3 +193,36 @@ async function downloadInvestigationBundle() {
     setInvestigationLoading('Investigation bundle download failed: ' + e.message);
   }
 }
+
+async function runProvQLQuery() {
+  const input = document.getElementById('provqlQueryInput');
+  const query = input && input.value ? input.value.trim() : '';
+  if (!query) {
+    setInvestigationLoading('Enter a ProvQL query before running.');
+    return;
+  }
+  setInvestigationLoading('Running ProvQL query...');
+  try {
+    const data = await postJSON('/api/v1/graph/query', { query: query });
+    const cols = Array.isArray(data.Columns) ? data.Columns : [];
+    const rawRows = Array.isArray(data.Rows) ? data.Rows : [];
+    const elapsedMs = typeof data.Elapsed === 'number' ? (data.Elapsed / 1e6).toFixed(2) + ' ms' : '';
+    const summaryItems = [
+      renderKVItem('query', query, elapsedMs),
+      renderKVItem('matches', rawRows.length + ' row(s)', cols.length ? cols.join(', ') : 'no columns'),
+    ];
+    rawRows.slice(0, 20).forEach((row, idx) => {
+      const vals = (row && row.Values) || {};
+      const preview = (cols.length ? cols : Object.keys(vals)).map(col => col + '=' + (vals[col] == null ? '--' : vals[col])).join(' · ');
+      summaryItems.push(renderKVItem('row ' + (idx + 1), preview, 'provql'));
+    });
+    setInvestigationItems(summaryItems, 'No matching graph rows');
+    if (rawRows.length > 0) {
+      const tableCols = (cols.length ? cols : Object.keys((rawRows[0] && rawRows[0].Values) || {})).map(col => ({ key: col, label: col }));
+      const tableRows = rawRows.slice(0, 200).map(row => (row && row.Values) || {});
+      openDetailDrawer('ProvQL Results', rawRows.length + ' match(es) · ' + (elapsedMs || 'done'), renderDataTable(tableCols, tableRows, 'No matching rows'));
+    }
+  } catch (e) {
+    setInvestigationLoading('ProvQL query failed: ' + apiErrorHint(e));
+  }
+}

@@ -6,7 +6,7 @@ This guide prepares a clean Ubuntu host for ProvidAPT development.
 
 - Ubuntu 22.04 LTS or 24.04 LTS
 - Linux kernel 5.8 or later; 5.11 or later is recommended for BPF LSM
-- Go 1.25 or later
+- Go 1.26 or later
 - BTF available at `/sys/kernel/btf/vmlinux`
 
 ## First-Time Setup
@@ -20,7 +20,7 @@ sudo make install-deps
 make verify-env
 ```
 
-Install Go 1.25 or later from your approved package mirror or from the official
+Install Go 1.26 or later from your approved package mirror or from the official
 Go distribution if `make verify-env` reports that `go` is missing or too old.
 
 ## BPF LSM

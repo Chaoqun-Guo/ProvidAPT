@@ -18,7 +18,7 @@ This section helps you install, evaluate, deploy, and run ProvidAPT in different
 - Linux kernel 5.8+; 5.11+ recommended for BPF LSM.
 - BTF support, usually at `/sys/kernel/btf/vmlinux`.
 - `clang` 12+, `llvm-strip`, and `libbpf` 1.0+.
-- Go 1.25+.
+- Go 1.26+.
 
 ## Quick Commands
 

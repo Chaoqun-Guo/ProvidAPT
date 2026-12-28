@@ -27,7 +27,7 @@ Recommended baseline:
 
 - Linux kernel 5.8 or later; 5.11 or later for BPF LSM.
 - `clang`, `llvm-strip`, `libbpf`, and `bpftool` installed.
-- Go 1.25 or later for source builds.
+- Go 1.26 or later for source builds.
 - PostgreSQL configured for production deployments.
 
 ## 2. Install or Build

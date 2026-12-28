@@ -25,7 +25,7 @@ Use the evaluation to prove four things:
 
 - Linux kernel 5.8+; 5.11+ recommended for BPF LSM.
 - BTF available at `/sys/kernel/btf/vmlinux`.
-- `clang`, `llvm-strip`, `libbpf`, and Go 1.25+ for source builds.
+- `clang`, `llvm-strip`, `libbpf`, and Go 1.26+ for source builds.
 - A documented rollback plan before deploying to production-like systems.
 - Approval for privileged eBPF collection and host-path access when using Kubernetes.
 
