@@ -112,6 +112,18 @@ function showDeploymentDiagnostics(scope) {
     });
   }
   setInvestigationItems(rows, 'No deployment diagnostics available');
+  const scopeTitles = {
+    attachment: 'Kernel Attachment',
+    api: 'API Security',
+    policy: 'Policy Sync',
+    storage: 'Storage',
+    ingest: 'Ingest Stages',
+  };
+  openDetailDrawer(
+    'Deployment Diagnostics · ' + (scopeTitles[scope] || scope || 'Runtime'),
+    diag.version || 'Daemon runtime snapshot',
+    rows.length ? rows.join('') : renderEmptyDiagnostic('No deployment diagnostics available', ['Wait for daemon status refresh and retry.'])
+  );
 }
 
 async function loadHealth() {

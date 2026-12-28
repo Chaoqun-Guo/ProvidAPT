@@ -52,6 +52,23 @@ function installInteractionFeedback() {
   }, true);
   classifyDashboardButtons();
   new MutationObserver(classifyDashboardButtons).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('click', event => {
+    const insideMenu = event.target.closest('details.workspace-view-menu');
+    const clickedAction = event.target.closest('details.workspace-view-menu button');
+    document.querySelectorAll('details.workspace-view-menu[open]').forEach(menu => {
+      if (menu !== insideMenu || clickedAction) {
+        menu.removeAttribute('open');
+      }
+    });
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    document.querySelectorAll('details.workspace-view-menu[open]').forEach(menu => menu.removeAttribute('open'));
+    const drawer = document.getElementById('detailDrawer');
+    if (drawer && drawer.classList.contains('visible')) {
+      closeDetailDrawer(event);
+    }
+  });
 }
 
 function classifyDashboardButtons() {

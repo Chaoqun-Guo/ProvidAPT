@@ -370,7 +370,7 @@ function updateDashboardSectionTabs(section) {
 }
 
 function switchDashboardSection(section) {
-  const aliases = { operations: 'platform', detection: 'detect', evidence: 'respond' };
+  const aliases = { fleet: 'platform', operations: 'platform', detection: 'detect', evidence: 'respond' };
   const selected = aliases[section] || section || 'all';
   localStorage.setItem('providaptDashboardSection', selected);
   document.querySelectorAll('.content .panel').forEach(panel => {
@@ -533,7 +533,7 @@ function initializePanelLayout() {
       event.preventDefault();
       panel.classList.remove('drag-over');
       const draggedID = event.dataTransfer.getData('text/plain');
-      const dragged = content.querySelector('[data-panel-id="' + draggedID + '"]');
+      const dragged = Array.from(content.querySelectorAll('.panel')).find(item => item.dataset.panelId === draggedID);
       if (!dragged || dragged === panel) return;
       const rect = panel.getBoundingClientRect();
       const placeAfter = event.clientY > rect.top + rect.height / 2;

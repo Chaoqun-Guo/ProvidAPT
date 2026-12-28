@@ -1,20 +1,32 @@
 // Dashboard refresh loop.
+let refreshInFlight = false;
 
 async function refresh() {
-  const now = new Date();
-  document.getElementById('refreshInfo').textContent = 'Updated: ' + now.toLocaleTimeString();
-  await Promise.all([loadStatus(), loadHealth(), loadControlOverview(), loadSupportBundles(), loadBackups(), loadUpgradeStatus(), loadPolicies(), loadAlertWorkflow(), loadDeliveries(), loadCompliance(), loadGroundTruth()]);
-  loadOperationsSummary();
-  classifyDashboardButtons();
-  normalizeDashboardPanels();
-  scheduleDashboardMasonry();
+  if (refreshInFlight) return;
+  refreshInFlight = true;
+  try {
+    const now = new Date();
+    setText('refreshInfo', 'Updated: ' + now.toLocaleTimeString());
+    await Promise.all([loadStatus(), loadHealth(), loadControlOverview(), loadSupportBundles(), loadBackups(), loadUpgradeStatus(), loadPolicies(), loadAlertWorkflow(), loadDeliveries(), loadCompliance(), loadGroundTruth()]);
+    loadOperationsSummary();
+    classifyDashboardButtons();
+    normalizeDashboardPanels();
+    scheduleDashboardMasonry();
+  } finally {
+    refreshInFlight = false;
+  }
 }
 
 window.addEventListener('resize', scheduleDashboardMasonry);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refresh();
+});
 
 migrateDashboardLayoutStorage();
 initializePanelLayout();
 installInteractionFeedback();
 installProtectedAPILinkHandler();
 refresh();
-setInterval(refresh, 5000);
+setInterval(() => {
+  if (!document.hidden) refresh();
+}, 5000);

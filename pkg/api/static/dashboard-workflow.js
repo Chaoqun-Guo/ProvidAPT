@@ -320,6 +320,10 @@ function renderWorkflowAlert(a, alertKey) {
 }
 
 async function loadAlertWorkflowFiltered(status) {
+  const wfPanel = document.querySelector('[data-panel-id="alert-workflow"]');
+  if (wfPanel && wfPanel.classList.contains('section-hidden')) {
+    switchDashboardSection('detect');
+  }
   try {
     const data = await fetchJSON('/api/v1/control/alerts?status=' + encodeURIComponent(status));
     latestWorkflow = data;

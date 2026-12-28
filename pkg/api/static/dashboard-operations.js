@@ -17,10 +17,10 @@ function loadOperationsSummary() {
   updateSidebarPosture();
   updateDutyQueue(totalAgents, healthyAgents, openWorkflow, deadLetters, workflowSummary);
 
-  document.getElementById('opFleet').textContent = totalAgents ? healthyAgents + '/' + totalAgents : '--';
-  document.getElementById('opWorkflow').textContent = openWorkflow;
-  document.getElementById('opDelivery').textContent = deadLetters;
-  document.getElementById('opEvidence').textContent = evidenceReady ? 'Ready' : 'Pending';
+  setText('opFleet', totalAgents ? healthyAgents + '/' + totalAgents : '--');
+  setText('opWorkflow', openWorkflow);
+  setText('opDelivery', deadLetters);
+  setText('opEvidence', evidenceReady ? 'Ready' : 'Pending');
 
   const items = [
     renderOpsStatusCard('fleet', totalAgents && healthyAgents === totalAgents ? 'sev-low' : 'sev-high', 'control', healthyAgents + ' healthy / ' + totalAgents + ' total agents' + (overview.degraded_agents ? (' · ' + overview.degraded_agents + ' degraded') : '')),

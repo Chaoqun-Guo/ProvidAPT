@@ -153,10 +153,44 @@ async function showFleetStatus(status) {
     const selected = status === 'all'
       ? agents
       : agents.filter(agent => String(agent.status || '').toLowerCase() === status);
-    setInvestigationItems(selected.map(agent => renderAgentInvestigation(agent, status)), 'No ' + status + ' agents found');
+    const items = selected.map(agent => renderAgentInvestigation(agent, status));
+    setInvestigationItems(items, 'No ' + status + ' agents found');
+    openDetailDrawer(
+      'Fleet · ' + status,
+      selected.length + ' agent(s)',
+      items.length ? items.join('') : renderEmptyDiagnostic('No ' + status + ' agents found', ['Confirm agent telemetry reporting and refresh fleet status.'])
+    );
   } catch (e) {
     setInvestigationLoading('Fleet filter unavailable: ' + e.message);
   }
+}
+
+function jumpToAgentAlerts(hostOrID) {
+  const target = String(hostOrID || '').trim();
+  if (!target) return;
+  closeDetailDrawer();
+  switchDashboardSection('detect');
+  const hostInput = document.getElementById('workflowFilterHost');
+  if (hostInput) hostInput.value = target;
+  if (typeof applyAlertWorkflowFilters === 'function') applyAlertWorkflowFilters();
+  interactionFeedback('Filtered alerts for ' + target);
+}
+
+function jumpToAgentEvents(hostOrID) {
+  const target = String(hostOrID || '').trim();
+  if (!target) return;
+  switchDashboardSection('investigate');
+  if (typeof showAlertEvents === 'function') showAlertEvents(target);
+}
+
+function jumpToProvQL(queryText) {
+  const query = String(queryText || '').trim();
+  if (!query) return;
+  closeDetailDrawer();
+  switchDashboardSection('investigate');
+  const input = document.getElementById('provqlQueryInput');
+  if (input) input.value = query;
+  if (typeof runProvQLQuery === 'function') runProvQLQuery();
 }
 
 function showAgentDetails(agentID) {
@@ -166,12 +200,19 @@ function showAgentDetails(agentID) {
     setInvestigationLoading('Agent not found in latest snapshot: ' + agentID);
     return;
   }
+  const hostTarget = jsString(agent.hostname || agent.agent_id || agentID);
+  const quickActions = '<div class="alert-item"><span class="alert-sev sev-medium">link</span><span class="alert-msg"><span class="graph-cluster-actions">' +
+    '<button class="secondary" onclick="jumpToAgentAlerts(\'' + hostTarget + '\')">Filter Alerts</button>' +
+    '<button class="secondary" onclick="jumpToAgentEvents(\'' + hostTarget + '\')">Inspect Events</button>' +
+    '<button class="secondary" onclick="jumpToProvQL(\'MATCH (p:Process) RETURN p.id, p.label\')">Query Graph</button>' +
+    '</span></span><span class="alert-time">actions</span></div>';
   setInvestigationItems([
     renderAgentInvestigation(agent, 'agent'),
     '<div class="alert-item"><span class="alert-sev sev-medium">runtime</span><span class="alert-msg">mode ' + escapeHTML(agent.attachment_mode || '--') + ' · memory ' + formatBytes(agent.memory_bytes || 0) + ' · report age ' + escapeHTML(formatAgeSeconds(agent.last_report_age_seconds)) + '</span><span class="alert-time">details</span></div>',
   ], 'Agent details unavailable');
   openDetailDrawer('Agent Details', agent.agent_id || agentID, [
     renderAgentInvestigation(agent, 'agent'),
+    quickActions,
     renderKVItem('environment', [agent.os_version || agent.os, agent.kernel, agent.architecture].filter(Boolean).join(' · ') || '--', (agent.cpu_count || '--') + ' CPU'),
     renderKVItem('runtime', 'mode ' + (agent.attachment_mode || '--') + ' · memory ' + formatBytes(agent.memory_bytes || 0), 'report age ' + formatAgeSeconds(agent.last_report_age_seconds)),
     renderKVItem('telemetry', (agent.events_ingested || 0) + ' events · ' + (agent.events_dropped || 0) + ' dropped', (agent.graph_nodes || 0) + '/' + (agent.graph_edges || 0) + ' graph'),

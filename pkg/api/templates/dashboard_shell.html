@@ -38,10 +38,10 @@
 
 <nav class="workspace-nav" aria-label="Dashboard workspace navigation">
   <div class="workspace-tabs" role="tablist" aria-label="Dashboard sections">
-    <button data-dashboard-section="all" onclick="switchDashboardSection('all')">Today</button>
-    <button data-dashboard-section="detect" onclick="switchDashboardSection('detect')">Triage</button>
-    <button data-dashboard-section="investigate" onclick="switchDashboardSection('investigate')">Trace</button>
-    <button data-dashboard-section="platform" onclick="switchDashboardSection('platform')">Fleet</button>
+    <button role="tab" data-dashboard-section="all" onclick="switchDashboardSection('all')">Today</button>
+    <button role="tab" data-dashboard-section="detect" onclick="switchDashboardSection('detect')">Triage</button>
+    <button role="tab" data-dashboard-section="investigate" onclick="switchDashboardSection('investigate')">Trace</button>
+    <button role="tab" data-dashboard-section="platform" onclick="switchDashboardSection('platform')">Fleet</button>
   </div>
   <div class="workspace-hint" id="workspaceHint">Today: open alerts, trace shortcuts, fleet health, and next actions.</div>
   <details class="workspace-view-menu workspace-more-menu">
@@ -50,7 +50,7 @@
       <span>Workspaces</span>
       <button data-dashboard-section="respond" onclick="switchDashboardSection('respond')">Response</button>
       <button data-dashboard-section="govern" onclick="switchDashboardSection('govern')">Evidence</button>
-      <button data-dashboard-section="detect" onclick="switchDashboardSection('detect')">Model</button>
+      <button onclick="showModelHealthDashboard()">Model</button>
     </div>
   </details>
   <details class="workspace-view-menu">
@@ -77,15 +77,15 @@
   <div class="sidebar-subtitle">Start with the queue, trace impact, then act or archive.</div>
   <div class="sidebar-section">Daily Work</div>
   <div class="sidebar-nav primary-workflow" role="tablist" aria-label="Primary dashboard sections">
-    <button class="sidebar-button" data-dashboard-section="all" onclick="switchDashboardSection('all')"><span>Today</span><span>Queue</span></button>
-    <button class="sidebar-button" data-dashboard-section="detect" onclick="switchDashboardSection('detect')"><span>Triage</span><span>Alerts</span></button>
-    <button class="sidebar-button" data-dashboard-section="investigate" onclick="switchDashboardSection('investigate')"><span>Trace</span><span>Impact</span></button>
-    <button class="sidebar-button" data-dashboard-section="platform" onclick="switchDashboardSection('platform')"><span>Fleet</span><span>Health</span></button>
+    <button role="tab" class="sidebar-button" data-dashboard-section="all" onclick="switchDashboardSection('all')"><span>Today</span><span>Queue</span></button>
+    <button role="tab" class="sidebar-button" data-dashboard-section="detect" onclick="switchDashboardSection('detect')"><span>Triage</span><span>Alerts</span></button>
+    <button role="tab" class="sidebar-button" data-dashboard-section="investigate" onclick="switchDashboardSection('investigate')"><span>Trace</span><span>Impact</span></button>
+    <button role="tab" class="sidebar-button" data-dashboard-section="platform" onclick="switchDashboardSection('platform')"><span>Fleet</span><span>Health</span></button>
   </div>
   <div class="sidebar-section">Evidence</div>
   <div class="sidebar-nav secondary-workflow" role="tablist" aria-label="Secondary evidence and operations sections">
-    <button class="sidebar-button" data-dashboard-section="respond" onclick="switchDashboardSection('respond')"><span>Act</span><span>Recover</span></button>
-    <button class="sidebar-button" data-dashboard-section="govern" onclick="switchDashboardSection('govern')"><span>Evidence</span><span>Release</span></button>
+    <button role="tab" class="sidebar-button" data-dashboard-section="respond" onclick="switchDashboardSection('respond')"><span>Act</span><span>Recover</span></button>
+    <button role="tab" class="sidebar-button" data-dashboard-section="govern" onclick="switchDashboardSection('govern')"><span>Evidence</span><span>Release</span></button>
   </div>
   <div class="sidebar-section">Live Status</div>
   <div class="sidebar-status-grid">
