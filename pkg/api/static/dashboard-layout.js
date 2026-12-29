@@ -37,7 +37,7 @@ function dashboardPanelDefaultColumns(panel) {
   if (panel && panel.dataset.defaultColumns) {
     return Math.max(1, Math.min(2, Number(panel.dataset.defaultColumns || 1)));
   }
-  if (['alert-workflow', 'policy-center', 'agent-overview', 'operations-summary'].includes(id)) return 2;
+  if (['alert-workflow', 'policy-center', 'agent-overview', 'operations-summary', 'investigation-console'].includes(id)) return 2;
   return 1;
 }
 

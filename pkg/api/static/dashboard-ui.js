@@ -73,6 +73,9 @@ function installInteractionFeedback() {
 
 function classifyDashboardButtons() {
   document.querySelectorAll('button').forEach(button => {
+    if (button.classList.contains('duty-card') || button.classList.contains('sidebar-button')) {
+      return;
+    }
     const text = (button.textContent || '').trim().toLowerCase();
     const action = (button.getAttribute('onclick') || '').toLowerCase();
     button.classList.remove('btn-view', 'btn-primary', 'btn-download', 'btn-warning', 'btn-danger', 'btn-refresh', 'btn-disabled-context');
@@ -175,11 +178,13 @@ function setCompactVersionText(id, value) {
   const full = String(value || '--');
   const commitMatch = full.match(/commit\s+([A-Za-z0-9._-]+)/);
   const versionMatch = full.match(/v\d+(?:\.\d+){1,3}(?:-[A-Za-z0-9._-]+)?/);
+  const commit = commitMatch && commitMatch[1] !== 'none' && commitMatch[1] !== 'unknown' ? commitMatch[1] : '';
+  const baseVersion = versionMatch ? versionMatch[0] : (full.replace(/\s*\[.*$/, '').trim() || full.split(/\s+/)[0]);
   const compact = full === '--'
     ? '--'
-    : [versionMatch ? versionMatch[0] : full.split(/\s+/)[0], commitMatch ? commitMatch[1] : '']
+    : [baseVersion, commit]
         .filter(Boolean)
-        .join('...');
+        .join(' · ');
   element.textContent = compact.length > 28 ? compact.slice(0, 25) + '...' : compact;
   element.title = full;
 }

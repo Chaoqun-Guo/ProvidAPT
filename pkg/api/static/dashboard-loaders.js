@@ -108,7 +108,11 @@ function showDeploymentDiagnostics(scope) {
   } else if (scope === 'ingest') {
     const ingestStages = diag.ingest_stages && typeof diag.ingest_stages === 'object' ? diag.ingest_stages : {};
     Object.keys(ingestStages).sort().forEach(name => {
-      rows.push(renderKVItem(name, JSON.stringify(ingestStages[name]), 'stage'));
+      const stage = ingestStages[name];
+      const formatted = stage && typeof stage === 'object'
+        ? Object.keys(stage).sort().map(k => k + '=' + (stage[k] == null ? '--' : stage[k])).join(' · ')
+        : String(stage == null ? '--' : stage);
+      rows.push(renderKVItem(name, formatted || '--', 'stage'));
     });
   }
   setInvestigationItems(rows, 'No deployment diagnostics available');

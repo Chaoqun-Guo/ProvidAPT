@@ -554,14 +554,15 @@ header.platform-header {
 }
 
 .platform-button.header-refresh {
-  width: 118px;
-  max-width: 118px;
+  width: auto;
+  min-width: 88px;
+  max-width: 240px;
   height: 26px;
-  padding: 0 8px;
+  padding: 0 12px;
 }
 
 .platform-button.header-refresh span {
-  max-width: 48px;
+  max-width: 210px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
