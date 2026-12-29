@@ -6,6 +6,7 @@
 package loader
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -207,8 +208,12 @@ func isLSMLoadFallbackCandidate(err error) bool {
 	if err == nil {
 		return false
 	}
+	if errors.Is(err, os.ErrNotExist) {
+		return true
+	}
 	message := strings.ToLower(err.Error())
-	return strings.Contains(message, "sleepable programs can only use array and hash maps") ||
+	return strings.Contains(message, "no precompiled ebpf object found") ||
+		strings.Contains(message, "sleepable programs can only use array and hash maps") ||
 		strings.Contains(message, "program type lsm not supported") ||
 		strings.Contains(message, "invalid argument")
 }

@@ -7,6 +7,7 @@ package loader
 
 import (
 	"errors"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -124,7 +125,9 @@ func TestLSMLoadFallbackCandidates(t *testing.T) {
 		{errors.New("load eBPF objects: loadBpf: all paths failed: program probe_file_open: load program: invalid argument: Sleepable programs can only use array and hash maps"), true},
 		{errors.New("load eBPF objects: program type LSM not supported"), true},
 		{errors.New("load eBPF objects: invalid argument"), true},
-		{errors.New("load eBPF objects: no precompiled eBPF object found"), false},
+		{errors.New("load eBPF objects: no precompiled eBPF object found"), true},
+		{os.ErrNotExist, true},
+		{errors.New("load eBPF objects: permission denied"), false},
 		{nil, false},
 	}
 	for _, tt := range tests {

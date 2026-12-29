@@ -390,6 +390,11 @@ func registerControlPlane(deps controlPlaneDeps) (func(), string) {
 		}
 		if *deps.mgmtServerRef != nil {
 			for _, agent := range (*deps.mgmtServerRef).TelemetryOverview() {
+				enrollmentStatus := agent.EnrollmentStatus
+				if strings.EqualFold(strings.TrimSpace(agent.AgentID), strings.TrimSpace(local.AgentID)) &&
+					(strings.TrimSpace(enrollmentStatus) == "" || strings.EqualFold(strings.TrimSpace(enrollmentStatus), "pending")) {
+					enrollmentStatus = "approved"
+				}
 				agentsByID[agent.AgentID] = api.ClusterAgent{
 					AgentID:              agent.AgentID,
 					Hostname:             agent.Hostname,
@@ -422,7 +427,7 @@ func registerControlPlane(deps controlPlaneDeps) (func(), string) {
 					LastAlertSeverity:    agent.LastAlertSeverity,
 					LastAlertHeadline:    agent.LastAlertHeadline,
 					LastAlertReason:      agent.LastAlertReason,
-					EnrollmentStatus:     agent.EnrollmentStatus,
+					EnrollmentStatus:     enrollmentStatus,
 					EnrollmentNote:       agent.EnrollmentNote,
 					EnrollmentUpdatedAt:  formatTimePtr(agent.EnrollmentUpdatedAt),
 					CertFingerprint:      agent.CertFingerprint,
