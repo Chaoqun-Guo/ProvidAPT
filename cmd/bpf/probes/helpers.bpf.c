@@ -38,7 +38,6 @@ __always_inline static const char *path_basename(const char *path, u32 max_len)
 	u32 i;
 
 	/* Walk the entire string looking for the last '/' */
-	#pragma unroll
 	for (i = 0; i < max_len; i++) {
 		if (path[i] == '\0')
 			break;

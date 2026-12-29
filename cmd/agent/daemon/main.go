@@ -285,6 +285,10 @@ func main() {
 			os.Exit(1)
 		}
 
+		// Always exclude the daemon's own PID so /proc enrichment cannot trigger a self-observation loop.
+		if err := bpfLoader.Ctrl.ExcludePID(uint32(os.Getpid())); err != nil {
+			logx.System().Warn("self pid exclude failed", "pid", os.Getpid(), "error", err)
+		}
 		// Apply runtime capture controls before dropping privileges.
 		if cfg.Capture.AutoExcludeNoisy {
 			if err := bpfLoader.Ctrl.DefaultExcludes(); err != nil {
@@ -330,6 +334,7 @@ func main() {
 			logx.System().Warn("skipping privilege drop via environment")
 		} else {
 			if err := secure.DropPrivileges(); err != nil {
+				bpfLoader.UnpinMaps()
 				logx.System().Error("privilege drop failed", "error", err)
 				os.Exit(1)
 			}

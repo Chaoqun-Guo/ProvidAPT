@@ -114,7 +114,6 @@ static __always_inline void add_taint(u32 pid, u32 flag) {
 
 /* ── is_sensitive_path — bounded prefix/basename check ──── */
 static __always_inline bool str_eq_prefix(const char *s, const char *p, u32 n) {
-#pragma unroll
 	for (u32 i = 0; i < n; i++) {
 		if (s[i] != p[i])
 			return false;

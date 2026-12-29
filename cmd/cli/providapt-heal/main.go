@@ -77,6 +77,19 @@ func main() {
 
 	clioutput.PrintBanner(version.Version)
 
+	// Allow standalone forensic inspection without requiring a provenance graph file.
+	if *forensic && *pid > 0 && !*rollback && !*firewall && *output == "" {
+		if _, statErr := os.Stat(*graphPath); os.IsNotExist(statErr) {
+			summary := runForensicSummary(*pid)
+			if clioutput.IsJSONMode() {
+				clioutput.PrintJSON(map[string]interface{}{"forensic": summary})
+				return
+			}
+			fmt.Printf("  Forensic summary (pid=%d): %v\n", *pid, summary)
+			return
+		}
+	}
+
 	// Load provenance graph
 	graph := loadGraph(*graphPath)
 

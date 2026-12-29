@@ -86,7 +86,7 @@ func RunChecks(cfg *config.Config, skipList []string) *Report {
 	}{
 		{"kernel_version", checkKernelVersion},
 		{"btf_available", checkBTF},
-		{"bpf_lsm", checkBPFLSM},
+		{"bpf_lsm", func() CheckResult { return checkBPFLSMForConfig(cfg) }},
 		{"bpffs_mounted", checkBPFFS},
 		{"capabilities", checkCapabilities},
 		{"data_dir_writable", func() CheckResult { return checkDataDir(cfg) }},
@@ -201,6 +201,23 @@ func checkBTF() CheckResult {
 		Status:  PASS,
 		Message: "/sys/kernel/btf/vmlinux present",
 	}
+}
+
+func checkBPFLSMForConfig(cfg *config.Config) CheckResult {
+	mode := ""
+	if cfg != nil {
+		mode = strings.ToLower(strings.TrimSpace(cfg.Kernel.AttachmentMode))
+	}
+	res := checkBPFLSM()
+	if res.Status == FAIL && mode != "lsm" {
+		res.Status = WARN
+		if mode == "kprobe" {
+			res.Message += " (kprobe mode configured; fallback active)"
+		} else {
+			res.Message += " (auto mode will fall back to kprobe)"
+		}
+	}
+	return res
 }
 
 func checkBPFLSM() CheckResult {

@@ -286,6 +286,9 @@ func (l *Loader) attachTracepoints() ([]link.Link, error) {
 // PinMaps pins eBPF maps to bpffs so they remain accessible after
 // the process drops privileges. Must be called before DropPrivileges.
 func (l *Loader) PinMaps(pinPath string) error {
+	if err := os.MkdirAll(pinPath, 0755); err != nil {
+		return fmt.Errorf("create pin dir %s: %w", pinPath, err)
+	}
 	l.pinDir = pinPath
 	maps := map[string]*ebpf.Map{
 		"pid_whitelist":   l.objs.PidWhitelist,
