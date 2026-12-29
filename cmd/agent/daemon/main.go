@@ -284,6 +284,7 @@ func main() {
 			logx.System().Error("pin eBPF maps failed", "error", err)
 			os.Exit(1)
 		}
+		defer bpfLoader.UnpinMaps()
 
 		// Always exclude the daemon's own PID so /proc enrichment cannot trigger a self-observation loop.
 		if err := bpfLoader.Ctrl.ExcludePID(uint32(os.Getpid())); err != nil {
@@ -498,12 +499,16 @@ func main() {
 	mgmtServer.SetController(bpfLoader.Ctrl)
 	mgmtServer.SetAnalyzer(apt)
 	mgmtServer.StartAlertForwarder(apt.AlertCh)
-	if err := mgmtServer.Start(); err != nil {
-		logx.System().Error("mgmt server start failed", "error", err)
-		os.Exit(1)
+	if strings.TrimSpace(cfg.API.GRPC) != "" {
+		if err := mgmtServer.Start(); err != nil {
+			logx.System().Error("mgmt server start failed", "error", err)
+			os.Exit(1)
+		}
+		defer mgmtServer.Stop()
+		logx.System().Info("mgmt gRPC server started", "addr", cfg.API.GRPC, "tls", cfg.TLS.Enable, "mtls", cfg.TLS.Enable)
+	} else {
+		logx.System().Info("mgmt gRPC listener disabled", "reason", "api.grpc is empty")
 	}
-	defer mgmtServer.Stop()
-	logx.System().Info("mgmt gRPC server started", "addr", cfg.API.GRPC, "tls", cfg.TLS.Enable, "mtls", cfg.TLS.Enable)
 
 	// ── Real-time alert persistence (NDJSON) ──────────────
 	alertPath := filepath.Join(cfg.Output.Dir, "alerts.ndjson")
@@ -572,10 +577,8 @@ loop:
 				eventsDropped++
 			default:
 			}
-
-			// Update metrics
-			metrics.EventsIngested.Inc()
-			metrics.PipelineEventsProcessed.Inc()
+			// Note: metrics.EventsIngested and metrics.PipelineEventsProcessed
+			// are already incremented by collector.Start and pipe.AddEvent.
 
 		case err, ok := <-errCh:
 			if !ok {
