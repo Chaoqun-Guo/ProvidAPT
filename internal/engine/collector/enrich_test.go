@@ -73,6 +73,10 @@ func TestProcessEnricherReadsPPIDFromProcStat(t *testing.T) {
 }
 
 func TestProcessEnricherInfersPathFromCwd(t *testing.T) {
+	oldProcRoot := procRoot
+	t.Cleanup(func() { procRoot = oldProcRoot })
+	procRoot = t.TempDir()
+
 	enricher := NewProcessEnricher()
 	event := &Event{
 		Type:     syscall.EventFileCreate,
@@ -90,6 +94,10 @@ func TestProcessEnricherInfersPathFromCwd(t *testing.T) {
 }
 
 func TestProcessEnricherDoesNotInferPseudoPathFromCwd(t *testing.T) {
+	oldProcRoot := procRoot
+	t.Cleanup(func() { procRoot = oldProcRoot })
+	procRoot = t.TempDir()
+
 	enricher := NewProcessEnricher()
 	event := &Event{
 		Type:     syscall.EventFileOpen,
@@ -129,6 +137,10 @@ func TestProcessEnricherPropagatesForkParentContext(t *testing.T) {
 }
 
 func TestProcessEnricherInfersPathFromCmdline(t *testing.T) {
+	oldProcRoot := procRoot
+	t.Cleanup(func() { procRoot = oldProcRoot })
+	procRoot = t.TempDir()
+
 	enricher := NewProcessEnricher()
 	event := &Event{
 		Type:     syscall.EventFileOpen,
@@ -146,6 +158,10 @@ func TestProcessEnricherInfersPathFromCmdline(t *testing.T) {
 }
 
 func TestProcessEnricherUsesExecPathAsCmdlineFallback(t *testing.T) {
+	oldProcRoot := procRoot
+	t.Cleanup(func() { procRoot = oldProcRoot })
+	procRoot = t.TempDir()
+
 	enricher := NewProcessEnricher()
 	event := &Event{
 		Type:     syscall.EventProcessExec,

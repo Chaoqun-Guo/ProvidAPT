@@ -64,6 +64,9 @@ dkms.conf
 *.exe
 /watchdog
 
+# --- Local VM credentials ---
+server.env
+
 # --- Build ---
 /build/
 !/build/
