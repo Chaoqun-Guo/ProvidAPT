@@ -299,7 +299,12 @@ func (l *Loader) PinMaps(pinPath string) error {
 	}
 	for name, m := range maps {
 		if m != nil {
-			if err := m.Pin(filepath.Join(pinPath, name)); err != nil {
+			target := filepath.Join(pinPath, name)
+			// Remove any stale pin left behind by an unprivileged exit or crash.
+			if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("remove stale pin %s: %w", name, err)
+			}
+			if err := m.Pin(target); err != nil {
 				return fmt.Errorf("pin %s: %w", name, err)
 			}
 		}
