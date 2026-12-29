@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -26,6 +27,23 @@ var defaultKprobeBpfObjectPaths = []string{
 
 func bpfObjectPaths(mode string) []string {
 	if path := strings.TrimSpace(os.Getenv(bpfObjectEnvVar)); path != "" {
+		// In auto mode, a deployment may point PROVIDAPT_BPF_OBJECT_PATH at
+		// lsm_hooks.bpf.o; when falling back to kprobe, search a sibling
+		// kprobe_fallback.bpf.o and the default kprobe paths instead of
+		// retrying the failing LSM object.
+		if mode == "kprobe" && strings.EqualFold(filepath.Base(path), "lsm_hooks.bpf.o") {
+			sibling := filepath.Join(filepath.Dir(path), "kprobe_fallback.bpf.o")
+			paths := make([]string, 0, 1+len(defaultKprobeBpfObjectPaths))
+			seen := make(map[string]struct{}, 1+len(defaultKprobeBpfObjectPaths))
+			for _, candidate := range append([]string{sibling}, defaultKprobeBpfObjectPaths...) {
+				if _, ok := seen[candidate]; ok {
+					continue
+				}
+				seen[candidate] = struct{}{}
+				paths = append(paths, candidate)
+			}
+			return paths
+		}
 		return []string{path}
 	}
 

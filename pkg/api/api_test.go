@@ -2088,8 +2088,19 @@ func TestAlertsEndpoint(t *testing.T) {
 	}
 
 	var resp map[string]interface{}
-	json.NewDecoder(w.Body).Decode(&resp)
-	t.Logf("alerts response: %v", resp)
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	alerts, ok := resp["alerts"].([]interface{})
+	if !ok {
+		t.Fatalf("expected alerts to be JSON array, got %T (%#v)", resp["alerts"], resp["alerts"])
+	}
+	if len(alerts) != 0 {
+		t.Fatalf("expected empty alerts slice, got %d", len(alerts))
+	}
+	if resp["count"] != float64(0) {
+		t.Fatalf("expected count 0, got %#v", resp["count"])
+	}
 }
 
 func TestAlertSVGSubroute(t *testing.T) {

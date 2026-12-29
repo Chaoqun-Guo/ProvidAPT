@@ -708,7 +708,7 @@ func loadAlerts(path string) []map[string]interface{} {
 		path = "/var/log/providapt/alerts.ndjson"
 	}
 	paths := alertLogPaths(path)
-	var alerts []map[string]interface{}
+	alerts := make([]map[string]interface{}, 0)
 	for _, candidate := range paths {
 		alerts = append(alerts, readAlertRecords(candidate)...)
 	}
